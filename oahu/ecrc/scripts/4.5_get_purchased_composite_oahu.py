@@ -13,7 +13,7 @@ predate those lines required computing the composite price from other line
 items by hand and would have been marked "calculated" instead.
 
 Usage:
-    python 4.3_get_purchased_composite_oahu.py
+    python 4.5_get_purchased_composite_oahu.py
 """
 
 import re
@@ -44,7 +44,7 @@ LINE_MIX_PCT = "89"
 LEFT_SIDE_IDS = {LINE_FOSSIL, LINE_RENEWABLE, LINE_COMPOSITE, LINE_MIX_PCT}
 
 # -------------------------------------------------
-# REGEX HELPERS (mirrors 4.2_get_purchased_cost_components_oahu.py)
+# REGEX HELPERS (mirrors 4.3_get_purchased_cost_components_oahu.py)
 # -------------------------------------------------
 float_pattern = re.compile(r'^[+-]?\d+\.\d+$')
 line_id_pattern = re.compile(r'^\d+(\.\d+)?[A-Za-z]?$')

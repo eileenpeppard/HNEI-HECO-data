@@ -11,9 +11,10 @@ environment variables or ~/.pgpass -- nothing is hardcoded here.
 On a successful upload, purchased_composite.csv is deleted and any source
 PDFs still sitting in purchased_component\\ are archived to
 purchased_component\\processed_page\\. Each of the three purchased_component
-upload scripts (4.4/4.5/4.6) does this independently, so PDFs already moved
-by one of the others are simply skipped. If the upload fails, nothing is
-archived or deleted -- fix the problem and rerun.
+upload scripts (4.2/4.4/4.6) deletes its own CSV; whichever one runs last
+(i.e. when none of the three CSVs remain) archives the PDFs and clears
+csv_output\\_intermediate\\. If the upload fails, nothing is archived or
+deleted -- fix the problem and rerun.
 
 Usage:
     python 4.6_upload_purchased_composite_oahu.py
@@ -28,6 +29,12 @@ from pathlib import Path
 PDF_DIR = Path(__file__).resolve().parent.parent / "purchased_component"
 PROCESSED_DIR = PDF_DIR / "processed_page"
 CSV_DIR = PDF_DIR / "csv_output"
+INTERMEDIATE_DIR = CSV_DIR / "_intermediate"
+ALL_PURCHASED_CSVS = [
+    CSV_DIR / "purchased_energy.csv",
+    CSV_DIR / "purchased_cost_components.csv",
+    CSV_DIR / "purchased_composite.csv",
+]
 
 CSV_PATH = CSV_DIR / "purchased_composite.csv"
 TABLE = "oahu.purchased_composite"
@@ -77,11 +84,22 @@ def main():
     CSV_PATH.unlink()
     print(f"Removed {CSV_PATH}")
 
+    # Only archive the PDFs / clear intermediates once all three purchased
+    # CSVs (4.2/4.4/4.6) have been uploaded and removed.
+    remaining = [p.name for p in ALL_PURCHASED_CSVS if p.exists()]
+    if remaining:
+        print(f"PDFs left in place; still to upload: {', '.join(remaining)}")
+        return
+
     PROCESSED_DIR.mkdir(parents=True, exist_ok=True)
     pdfs = sorted(PDF_DIR.glob("*.pdf"))
     for pdf in pdfs:
         shutil.move(str(pdf), str(PROCESSED_DIR / pdf.name))
     print(f"Archived {len(pdfs)} PDF(s) to {PROCESSED_DIR}")
+
+    if INTERMEDIATE_DIR.exists():
+        shutil.rmtree(INTERMEDIATE_DIR)
+        print(f"Removed {INTERMEDIATE_DIR}")
 
 
 if __name__ == "__main__":

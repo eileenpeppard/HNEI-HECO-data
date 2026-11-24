@@ -1,0 +1,53 @@
+Observations on the recreated CSV
+Date: 2026-09-30
+Source dashboard: hawaii-procurement-dashboard-2026-07-10.html
+Recreated file:   hawaii-procurement-projects.csv
+
+
+WHAT WAS DONE
+
+The CSV was rebuilt from the project data stored inside the dashboard HTML
+file. It contains all 40 projects and uses the same 12 columns, column order
+and formatting as the dashboard's "Download current data as CSV" button:
+
+  Name, Stage, Status, Island, Location, Developer, Technology,
+  Estimated Completion, Power (MW), Energy (MWh), Comments, URL
+
+Dropping this file back into the dashboard's "Update charts from CSV" panel
+should reproduce the same chart, summary and project table.
+
+
+HOW IT MAY DIFFER FROM THE ORIGINAL INPUT CSV
+
+1. Exact file. The data can be rebuilt, but not the original file itself.
+   The dashboard ignores extra columns and accepts loosely matched header
+   names, so the original may have had different headers, or columns that
+   never made it into the HTML.
+
+2. Blank cells. When a URL cell was empty on import, the dashboard filled in
+   the Hawaiian Electric renewable project status board link, and a missing
+   MW value was set to 0. The recreated file shows those filled-in values,
+   so it cannot show which cells were blank in the original.
+
+3. "Updated" date. The line "Hawaii Natural Energy Institute, Updated:
+   July 9, 2026 - Capacity shown in MW (AC)" is stored separately in the
+   dashboard and is not part of the CSV. Loading a new CSV replaces it with
+   the date of the upload.
+
+4. Encoding. The file is saved as UTF-8 with a BOM so Excel shows the
+   en dash in "Napili – Honokowai" and the em dash in "No change — PPA
+   extension only" correctly.
+
+
+POSSIBLE DATA ISSUES TO CHECK
+
+These two projects are marked "Selected", but their comments say "Formal
+withdrawal on 10/7/2024 due to financing challenges":
+
+  - Puuloa Solar (Stage 3, Oahu, 6 MW)
+  - Mahi Solar and Storage (Rebid) (Stage 3, Oahu, 120 MW)
+
+The comment may have been pasted onto the wrong rows, or these projects may
+need their status changed to Canceled. Both rows were left exactly as they
+appear in the dashboard. If they are in fact withdrawn, the dashboard
+currently overstates Oahu "Selected" capacity by 126 MW.

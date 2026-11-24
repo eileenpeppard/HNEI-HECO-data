@@ -10,7 +10,7 @@ intentionally leaves out of its price/percentage reshape.
 Output is long format: one row per (date, component) pair.
 
 Usage:
-    python 4.2_get_purchased_cost_components_oahu.py
+    python 4.3_get_purchased_cost_components_oahu.py
 """
 
 import re

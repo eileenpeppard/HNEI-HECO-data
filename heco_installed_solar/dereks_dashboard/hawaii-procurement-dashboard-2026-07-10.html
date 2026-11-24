@@ -1,0 +1,1243 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Hawaii Competitive Procurement — Project Dashboard</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&amp;family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#F4F7F6;
+    --panel:#FFFFFF;
+    --ink:#12232E;
+    --ink-soft:#4A5B66;
+    --line:#E1E8E6;
+    --navy:#0E2A43;
+    --navy-2:#123650;
+    --accent:#0E7C86;
+
+    --c-operating:#1B8A5A;
+    --c-construction:#E8A13D;
+    --c-puc:#7C5CBF;
+    --c-selected:#2E7CC3;
+    --c-canceled:#9AA6AD;
+
+    --t-operating:rgba(27,138,90,.10);
+    --t-construction:rgba(232,161,61,.13);
+    --t-puc:rgba(124,92,191,.10);
+    --t-selected:rgba(46,124,195,.10);
+    --t-canceled:rgba(154,166,173,.14);
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:'Inter',system-ui,sans-serif;background:var(--bg);color:var(--ink);font-size:14px;line-height:1.45}
+  a{color:var(--accent)}
+
+  header{background:linear-gradient(135deg,var(--navy) 0%,var(--navy-2) 55%,#155E63 100%);color:#fff;padding:26px 32px 22px}
+  header h1{font-family:'Space Grotesk',sans-serif;font-size:24px;font-weight:700;letter-spacing:.2px}
+  header .sub{margin-top:6px;color:#B9CDD9;font-size:13px;max-width:900px}
+  header .sub + .sub{margin-top:2px}
+  header .sub a{color:#9FD8DD}
+  .updated{margin-top:8px;font-size:12px;color:#7FA0B2}
+
+  .wrap{max-width:1320px;margin:0 auto;padding:22px 24px 48px}
+
+  /* ---------- top grid ---------- */
+  .top{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:18px;margin-bottom:22px}
+  @media(max-width:920px){.top{grid-template-columns:1fr}}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px 20px;box-shadow:0 1px 3px rgba(14,42,67,.05)}
+  .card h2{font-family:'Space Grotesk',sans-serif;font-size:15px;font-weight:600;margin-bottom:2px}
+  .card .hint{font-size:12px;color:var(--ink-soft);margin-bottom:12px}
+
+  /* legend chips double as status filters */
+  .legend{display:flex;flex-wrap:wrap;gap:8px;margin:4px 0 14px}
+  .chip{display:inline-flex;align-items:center;gap:7px;padding:5px 11px;border-radius:999px;border:1px solid var(--line);background:#fff;font-size:12.5px;font-weight:500;cursor:pointer;user-select:none;transition:all .15s}
+  .chip .dot{width:10px;height:10px;border-radius:3px}
+  .chip.off{opacity:.38;background:var(--bg)}
+  .chip:hover{border-color:#B9C7C4}
+
+  /* chart */
+  #chart{width:100%}
+  .bar-row{margin-bottom:16px}
+  .bar-head{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:5px}
+  .bar-head .island{font-family:'Space Grotesk',sans-serif;font-weight:600;font-size:13.5px}
+  .bar-head .mw{font-size:12px;color:var(--ink-soft)}
+  .bar-track{display:flex;height:34px;border-radius:7px;overflow:hidden;background:#EDF1F0}
+  .seg{height:100%;position:relative;transition:width .35s ease;min-width:0;cursor:default}
+  .seg:hover{filter:brightness(1.08)}
+  .seg .seg-label{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:600;color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.25);white-space:nowrap;overflow:hidden}
+  .tooltip{position:fixed;pointer-events:none;background:var(--navy);color:#fff;font-size:12px;padding:7px 10px;border-radius:7px;box-shadow:0 4px 14px rgba(0,0,0,.25);z-index:50;display:none;line-height:1.5}
+
+  /* summary table */
+  table.summary{width:100%;border-collapse:collapse;font-size:13px}
+  table.summary th,table.summary td{padding:8px 10px;text-align:right;border-bottom:1px solid var(--line)}
+  table.summary th:first-child,table.summary td:first-child{text-align:left}
+  table.summary thead th{font-family:'Space Grotesk',sans-serif;font-size:12px;font-weight:600;color:var(--ink-soft);border-bottom:2px solid var(--navy)}
+  table.summary td:first-child{font-weight:500}
+  table.summary .swatch{display:inline-block;width:9px;height:9px;border-radius:2.5px;margin-right:7px;vertical-align:baseline}
+  table.summary tfoot td{font-weight:700;border-top:2px solid var(--navy);border-bottom:none}
+  .foot-note{font-size:11.5px;color:var(--ink-soft);margin-top:10px;line-height:1.55}
+
+  /* ---------- controls ---------- */
+  .controls{display:flex;flex-wrap:wrap;gap:10px;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:12px 12px 0 0;border-bottom:none;padding:14px 18px}
+  .controls label{font-size:12px;font-weight:600;color:var(--ink-soft)}
+  .controls select,.controls input[type=search]{font:inherit;font-size:13px;padding:7px 9px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink)}
+  .controls select:focus,.controls input:focus{outline:2px solid var(--accent);outline-offset:1px}
+  .controls input[type=search]{width:210px}
+  .spacer{flex:1}
+  .switch{display:inline-flex;align-items:center;gap:8px;font-size:13px;font-weight:500;cursor:pointer;user-select:none}
+  .switch input{position:absolute;opacity:0}
+  .switch .track{width:38px;height:21px;border-radius:999px;background:#C7D2D0;position:relative;transition:background .18s}
+  .switch .track::after{content:"";position:absolute;top:2.5px;left:2.5px;width:16px;height:16px;border-radius:50%;background:#fff;transition:left .18s;box-shadow:0 1px 3px rgba(0,0,0,.25)}
+  .switch input:checked + .track{background:var(--accent)}
+  .switch input:checked + .track::after{left:19.5px}
+  .switch input:focus-visible + .track{outline:2px solid var(--accent);outline-offset:2px}
+  .count{font-size:12.5px;color:var(--ink-soft)}
+  .reset{font-size:12.5px;background:none;border:none;color:var(--accent);cursor:pointer;font-weight:600;padding:6px}
+  .reset:hover{text-decoration:underline}
+
+  /* ---------- project table ---------- */
+  .table-card{background:var(--panel);border:1px solid var(--line);border-radius:0 0 12px 12px;overflow-x:auto}
+  table.projects{width:100%;border-collapse:collapse;font-size:13px;min-width:1140px;table-layout:fixed}
+  table.projects thead th{position:sticky;top:0;background:var(--navy);color:#fff;font-family:'Space Grotesk',sans-serif;font-size:12px;font-weight:600;text-align:left;padding:10px 12px;white-space:nowrap;overflow:hidden;cursor:pointer;user-select:none}
+  table.projects thead th:hover{background:var(--navy-2)}
+  table.projects thead th .arrow{font-size:10px;opacity:.85;margin-left:4px}
+  table.projects thead th.num, table.projects td.num{text-align:right}
+  table.projects td{padding:9px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+  table.projects tbody tr:hover{background:#F0F5F4}
+
+  /* column widths: Project and Developer get the space; text clamps at 2 lines */
+  col.c-name{width:23%}
+  col.c-stage{width:64px}
+  col.c-status{width:118px}
+  col.c-island{width:84px}
+  col.c-loc{width:11%}
+  col.c-dev{width:22%}
+  col.c-tech{width:13%}
+  col.c-year{width:74px}
+  col.c-mw{width:74px}
+  col.c-mwh{width:84px}
+  .clamp2{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:1.35}
+  td.cell-tech, td.cell-loc{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+  .pname a{font-weight:600;color:var(--accent);text-decoration:none}
+  .pname a:hover{text-decoration:underline}
+  .pname .ext{font-size:10px;vertical-align:super;margin-left:2px}
+  .pname sup{color:var(--ink-soft);font-weight:600;margin-left:3px;font-size:10px}
+  .badge{display:inline-block;padding:2.5px 9px;border-radius:999px;font-size:11.5px;font-weight:600;color:#fff;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+  .stage-tag{font-size:11.5px;font-weight:600;color:var(--ink-soft);white-space:nowrap}
+
+  /* footnotes */
+  .notes{padding:12px 18px 16px;border-top:1px solid var(--line);font-size:12px;color:var(--ink-soft);line-height:1.6}
+  .notes h3{font-family:'Space Grotesk',sans-serif;font-size:12px;font-weight:600;color:var(--ink);margin-bottom:4px}
+  .notes ol{margin-left:18px}
+  .notes li::marker{font-weight:600}
+
+  /* row coloring by status (toggled) */
+  tbody.colored tr.st-operating{background:var(--t-operating)}
+  tbody.colored tr.st-construction{background:var(--t-construction)}
+  tbody.colored tr.st-awaiting-puc-approval{background:var(--t-puc)}
+  tbody.colored tr.st-selected{background:var(--t-selected)}
+  tbody.colored tr.st-canceled{background:var(--t-canceled)}
+  tbody.colored tr.st-canceled td{color:#5C6870}
+  tbody.colored tr:hover{filter:brightness(.97)}
+
+  .empty{padding:34px;text-align:center;color:var(--ink-soft)}
+
+  /* ---------- CSV update panel ---------- */
+  .upload-card{margin-top:22px}
+  .dropzone{margin-top:12px;border:2px dashed #B9C7C4;border-radius:10px;padding:26px;text-align:center;color:var(--ink-soft);transition:all .15s;background:#FAFCFB;cursor:pointer}
+  .dropzone.drag{border-color:var(--accent);background:rgba(14,124,134,.06);color:var(--accent)}
+  .dropzone strong{color:var(--ink)}
+  .dropzone input{display:none}
+  .up-status{margin-top:10px;font-size:12.5px;font-weight:500;display:none}
+  .up-status.ok{display:block;color:#1B8A5A}
+  .up-status.err{display:block;color:#C0392B}
+  .schema{margin-top:12px;font-size:11.5px;color:var(--ink-soft);line-height:1.6}
+  .schema code{background:#EDF1F0;padding:1px 5px;border-radius:4px;font-size:11px}
+  .save-row{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
+  .btn{font:inherit;font-size:13px;font-weight:600;padding:9px 16px;border-radius:8px;border:1px solid var(--line);background:#fff;color:var(--ink);cursor:pointer;transition:all .15s}
+  .btn:hover{border-color:#B9C7C4;background:#FAFCFB}
+  .btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+  .btn.primary:hover{filter:brightness(1.08)}
+  .btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  @media (prefers-reduced-motion: reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Hawaii Competitive Procurement — Project Status Dashboard</h1>
+  <div class="sub">Stage 1, 2, and 3 renewable and firm-capacity procurements across Oahu, Maui, and Hawaii Island.</div>
+  <div class="sub">Source: <a href="https://urldefense.com/v3/__https://www.hawaiianelectric.com/clean-energy-hawaii/our-clean-energy-portfolio/renewable-project-status-board__;!!PvDODwlR4mBZyAb0!WWOjhoYrdYE424J5GV1r5VTqUQFlNXi2wXjo1lJ5VXBTSlNL3SErMkNiTR0Ab4hPYibh5liRQc6oHxtnA6RntCXL0UyvlKY$" target="_blank" rel="noopener">Hawaiian Electric renewable project status board</a>.</div>
+  <div class="updated" id="snapshotLine">Hawaii Natural Energy Institute, Updated: July 2026 - Capacity shown in MW (AC)</div>
+</header>
+
+<div class="wrap">
+
+  <!-- ============ TOP: chart + summary ============ -->
+  <div class="top">
+    <div class="card">
+      <h2>Capacity by island and status</h2>
+      <div class="hint">Click a status chip to include or exclude it everywhere — chart, summary, and project table update together. Hover a segment for detail.</div>
+      <div class="legend" id="legend"></div>
+      <div id="chart"></div>
+    </div>
+
+    <div class="card">
+      <h2>Capacity summary (MW)</h2>
+      <div class="hint">Reflects the active status and table filters.</div>
+      <table class="summary" id="summaryTable">
+        <thead><tr id="summaryHead"></tr></thead>
+        <tbody></tbody>
+        <tfoot></tfoot>
+      </table>
+      <div class="foot-note" id="summaryNote"></div>
+    </div>
+  </div>
+
+  <!-- ============ CONTROLS ============ -->
+  <div class="controls">
+    <label>Stage
+      <select id="fStage"><option value="">All</option></select>
+    </label>
+    <label>Island
+      <select id="fIsland"><option value="">All</option></select>
+    </label>
+    <label>Technology
+      <select id="fTech"><option value="">All</option></select>
+    </label>
+    <input type="search" id="fSearch" placeholder="Search project, developer, location…" aria-label="Search projects">
+    <button class="reset" id="btnReset">Reset filters</button>
+    <span class="spacer"></span>
+    <label class="switch">
+      <input type="checkbox" id="toggleColor" checked="">
+      <span class="track"></span>
+      Color rows by status
+    </label>
+    <span class="count" id="rowCount"></span>
+  </div>
+
+  <!-- ============ PROJECT TABLE ============ -->
+  <div class="table-card">
+    <table class="projects" id="projTable">
+      <colgroup>
+        <col class="c-name"><col class="c-stage"><col class="c-status"><col class="c-island">
+        <col class="c-loc"><col class="c-dev"><col class="c-tech"><col class="c-year">
+        <col class="c-mw"><col class="c-mwh">
+      </colgroup>
+      <thead>
+        <tr>
+          <th data-k="name">Project</th>
+          <th data-k="stage">Stage</th>
+          <th data-k="status">Status</th>
+          <th data-k="island">Island</th>
+          <th data-k="location">Location</th>
+          <th data-k="developer">Developer</th>
+          <th data-k="tech">Technology</th>
+          <th data-k="year" class="num">Est. Compl.</th>
+          <th data-k="mw" class="num">MW</th>
+          <th data-k="mwh" class="num">MWh</th>
+        </tr>
+      </thead>
+      <tbody class="colored" id="projBody"></tbody>
+    </table>
+    <div class="empty" id="emptyMsg" style="display:none">No projects match the current filters.</div>
+    <div class="notes" id="tableNotes" style="display:none">
+      <h3>Notes</h3>
+      <ol id="notesList"></ol>
+    </div>
+  </div>
+
+  <!-- ============ CSV UPDATE PANEL ============ -->
+  <div class="card upload-card">
+    <h2>Update charts from CSV</h2>
+    <div class="hint">Drop in a revised CSV to refresh the chart, summary, and project table — the file is read locally in your browser; nothing is uploaded anywhere. To keep the new version, click Save dashboard afterward.</div>
+    <div class="dropzone" id="dropzone" tabindex="0" role="button" aria-label="Upload CSV file">
+      <strong>Drop a CSV here</strong> or click to choose a file
+      <input type="file" id="fileInput" accept=".csv,text/csv">
+    </div>
+    <div class="up-status" id="upStatus"></div>
+    <div class="save-row">
+      <button class="btn primary" id="btnSaveHtml">Save dashboard (HTML with current data)</button>
+      <button class="btn" id="btnExportCsv">Download current data as CSV</button>
+    </div>
+    <div class="schema">
+      Expected columns (header names are matched flexibly, extra columns are ignored):
+      <code>Name</code> <code>Stage</code> <code>Status</code> <code>Island</code> <code>Location</code>
+      <code>Developer</code> <code>Technology</code> <code>Estimated Completion</code>
+      <code>Power (MW)</code> <code>Energy (MWh)</code> <code>Comments</code> <code>URL</code>.
+      A starter file, <em>hawaii-procurement-projects.csv</em>, ships with this dashboard — edit it and drop it back in.
+    </div>
+  </div>
+
+</div>
+
+<div class="tooltip" id="tooltip"></div>
+
+<script type="application/json" id="projectData">
+{
+ "meta": {
+  "snapshot": "Hawaii Natural Energy Institute, Updated: July 9, 2026 - Capacity shown in MW (AC)"
+ },
+ "projects": [
+  {
+   "name": "Mililani I Solar, LLC",
+   "stage": "Stage 1",
+   "status": "Operating",
+   "island": "Oahu",
+   "location": "Mililani",
+   "developer": "Mililani I Solar, LLC (Clearway)",
+   "tech": "Solar + BESS",
+   "year": "2022",
+   "mw": 39,
+   "mwh": 156,
+   "comment": "County permits accepted",
+   "url": "https://www.hawaiianelectric.com/clean-energy-hawaii/our-clean-energy-portfolio/renewable-project-status-board"
+  },
+  {
+   "name": "AES Waikoloa Solar, LLC",
+   "stage": "Stage 1",
+   "status": "Operating",
+   "island": "Big Island",
+   "location": "Waikoloa",
+   "developer": "AES Waikoloa Solar, LLC",
+   "tech": "Solar + BESS",
+   "year": "2023",
+   "mw": 30,
+   "mwh": 120,
+   "comment": "",
+   "url": "https://www.hawaiianelectric.com/clean-energy-hawaii/our-clean-energy-portfolio/renewable-project-status-board"
+  },
+  {
+   "name": "Waiawa Solar Power LLC",
+   "stage": "Stage 1",
+   "status": "Operating",
+   "island": "Oahu",
+   "location": "Waiawa",
+   "developer": "Waiawa Solar Power LLC (Clearway)",
+   "tech": "Solar + BESS",
+   "year": "2023",
+   "mw": 36,
+   "mwh": 144,
+   "comment": "",
+   "url": "https://www.hawaiianelectric.com/clean-energy-hawaii/our-clean-energy-portfolio/renewable-project-status-board"
+  },
+  {
+   "name": "AES Kuihelani",
+   "stage": "Stage 1",
+   "status": "Operating",
+   "island": "Maui",
+   "location": "Central Maui",
+   "developer": "AES Kuihelani Solar, LLC",
+   "tech": "Solar + BESS",
+   "year": "2024",
+   "mw": 60,
+   "mwh": 240,
+   "comment": "",
+   "url": "https://www.hawaiianelectric.com/clean-energy-hawaii/our-clean-energy-portfolio/renewable-project-status-board"
+  },
+  {
+   "name": "AES West Oahu Solar, LLC",
+   "stage": "Stage 1",
+   "status": "Operating",
+   "island": "Oahu",
+   "location": "West Oahu",
+   "developer": "AES West Oahu Solar, LLC",
+   "tech": "Solar + BESS",
+   "year": "2024",
+   "mw": 12.5,
+   "mwh": 50,
+   "comment": "",
+   "url": "https://www.hawaiianelectric.com/clean-energy-hawaii/our-clean-energy-portfolio/renewable-project-status-board"
+  },
+  {
+   "name": "Hale Kuawehi Solar LLC",
+   "stage": "Stage 1",
+   "status": "Operating",
+   "island": "Big Island",
+   "location": "Waimea",
+   "developer": "Hale Kuawehi Solar LLC (Innergex)",
+   "tech": "Solar + BESS",
+   "year": "2025",
+   "mw": 30,
+   "mwh": 120,
+   "comment": "",
+   "url": "https://www.hawaiianelectric.com/clean-energy-hawaii/our-clean-energy-portfolio/renewable-project-status-board"
+  },
+  {
+   "name": "Hoohana Solar 1, LLC",
+   "stage": "Stage 1",
+   "status": "Operating",
+   "island": "Oahu",
+   "location": "Kunia",
+   "developer": "Hanwha Energy USA Holdings Corp (174 Power Global)",
+   "tech": "Solar + BESS",
+   "year": "2025",
+   "mw": 52,
+   "mwh": 208,
+   "comment": "",
+   "url": "https://www.hawaiianelectric.com/clean-energy-hawaii/our-clean-energy-portfolio/renewable-project-status-board"
+  },
+  {
+   "name": "Paeahu Solar LLC",
+   "stage": "Stage 1",
+   "status": "Canceled",
+   "island": "Maui",
+   "location": "Wailea",
+   "developer": "Paeahu Solar LLC (Innergex)",
+   "tech": "Solar + BESS",
+   "year": "n/a",
+   "mw": 15,
+   "mwh": 60,
+   "comment": "",
+   "url": "https://www.hawaiianelectric.com/clean-energy-hawaii/our-clean-energy-portfolio/renewable-project-status-board"
+  },
+  {
+   "name": "Kapolei Energy Storage",
+   "stage": "Stage 2",
+   "status": "Operating",
+   "island": "Oahu",
+   "location": "Barbers Pt Harbor",
+   "developer": "Energy Storage Resources LLC",
+   "tech": "BESS (standalone)",
+   "year": "2024",
+   "mw": 185,
+   "mwh": 565,
+   "comment": "",
+   "url": "https://www.hawaiianelectric.com/clean-energy-hawaii/our-clean-energy-portfolio/renewable-project-status-board"
+  },
+  {
+   "name": "Kupono Solar",
+   "stage": "Stage 2",
+   "status": "Operating",
+   "island": "Oahu",
+   "location": "Ewa Beach",
+   "developer": "Bright Canyon Energy",
+   "tech": "Solar + BESS",
+   "year": "2024",
+   "mw": 42,
+   "mwh": 168,
+   "comment": "",
+   "url": "https://www.hawaiianelectric.com/clean-energy-hawaii/our-clean-energy-portfolio/renewable-project-status-board"
+  },
+  {
+   "name": "Mountain View Solar",
+   "stage": "Stage 2",
+   "status": "Operating",
+   "island": "Oahu",
+   "location": "Waianae",
+   "developer": "AES Distributed Energy Inc",
+   "tech": "Solar + BESS",
+   "year": "2025",
+   "mw": 7,
+   "mwh": 35,
+   "comment": "",
+   "url": "https://www.hawaiianelectric.com/clean-energy-hawaii/our-clean-energy-portfolio/renewable-project-status-board"
+  },
+  {
+   "name": "Waiawa Phase 2 Solar",
+   "stage": "Stage 2",
+   "status": "Operating",
+   "island": "Oahu",
+   "location": "Waiawa",
+   "developer": "AES Distributed Energy Inc",
+   "tech": "Solar + BESS",
+   "year": "2025",
+   "mw": 30,
+   "mwh": 240,
+   "comment": "Approved; interconnection held up in review",
+   "url": "https://www.hawaiianelectric.com/clean-energy-hawaii/our-clean-energy-portfolio/renewable-project-status-board"
+  },
+  {
+   "name": "Waena BESS",
+   "stage": "Stage 2",
+   "status": "Construction",
+   "island": "Maui",
+   "location": "Kahului",
+   "developer": "Hawaiian Electric Company",
+   "tech": "BESS (standalone)",
+   "year": "2026",
+   "mw": 40,
+   "mwh": 160,
+   "comment": "",
+   "url": "https://www.hawaiianelectric.com/clean-energy-hawaii/our-clean-energy-portfolio/renewable-project-status-board"
+  },
+  {
+   "name": "Barbers Point Solar",
+   "stage": "Stage 2",
+   "status": "Canceled",
+   "island": "Oahu",
+   "location": "Kapolei",
+   "developer": "Innergex",
+   "tech": "Solar + BESS",
+   "year": "n/a",
+   "mw": 15,
+   "mwh": 60,
+   "comment": "",
+   "url": "https://www.hawaiianelectric.com/clean-energy-hawaii/our-clean-energy-portfolio/renewable-project-status-board"
+  },
+  {
+   "name": "Kahana Solar",
+   "stage": "Stage 2",
+   "status": "Canceled",
+   "island": "Maui",
+   "location": "Napili – Honokowai",
+   "developer": "Innergex",
+   "tech": "Solar + BESS",
+   "year": "n/a",
+   "mw": 20,
+   "mwh": 80,
+   "comment": "",
+   "url": "https://www.hawaiianelectric.com/clean-energy-hawaii/our-clean-energy-portfolio/renewable-project-status-board"
+  },
+  {
+   "name": "Kamaole Solar",
+   "stage": "Stage 2",
+   "status": "Canceled",
+   "island": "Maui",
+   "location": "Kihei",
+   "developer": "Potentia Renewable Developments",
+   "tech": "Solar + BESS",
+   "year": "n/a",
+   "mw": 40,
+   "mwh": 160,
+   "comment": "",
+   "url": "https://www.hawaiianelectric.com/clean-energy-hawaii/our-clean-energy-portfolio/renewable-project-status-board"
+  },
+  {
+   "name": "Kaukonahua Solar",
+   "stage": "Stage 2",
+   "status": "Canceled",
+   "island": "Oahu",
+   "location": "Waialua",
+   "developer": "Kaukonahua Solar LLC",
+   "tech": "Solar + BESS",
+   "year": "n/a",
+   "mw": 6,
+   "mwh": 25.4,
+   "comment": "",
+   "url": "https://www.hawaiianelectric.com/clean-energy-hawaii/our-clean-energy-portfolio/renewable-project-status-board"
+  },
+  {
+   "name": "Kupehau Solar",
+   "stage": "Stage 2",
+   "status": "Canceled",
+   "island": "Oahu",
+   "location": "Kunia",
+   "developer": "Hanwha Energy USA Holdings Corp (174 Power Global)",
+   "tech": "Solar + BESS",
+   "year": "n/a",
+   "mw": 60,
+   "mwh": 240,
+   "comment": "Approved but needed price increase and extension; motion to reconsider",
+   "url": "https://www.hawaiianelectric.com/clean-energy-hawaii/our-clean-energy-portfolio/renewable-project-status-board"
+  },
+  {
+   "name": "Mahi Solar",
+   "stage": "Stage 2",
+   "status": "Canceled",
+   "island": "Oahu",
+   "location": "Kunia",
+   "developer": "Longroad Development Company, LLC",
+   "tech": "Solar + BESS",
+   "year": "n/a",
+   "mw": 120,
+   "mwh": 480,
+   "comment": "",
+   "url": "https://www.hawaiianelectric.com/clean-energy-hawaii/our-clean-energy-portfolio/renewable-project-status-board"
+  },
+  {
+   "name": "Mehana Solar",
+   "stage": "Stage 2",
+   "status": "Canceled",
+   "island": "Oahu",
+   "location": "Kalaeloa",
+   "developer": "Onyx Development Group LLC",
+   "tech": "Solar + BESS",
+   "year": "n/a",
+   "mw": 6.6,
+   "mwh": 26.4,
+   "comment": "",
+   "url": "https://www.hawaiianelectric.com/clean-energy-hawaii/our-clean-energy-portfolio/renewable-project-status-board"
+  },
+  {
+   "name": "Puako Solar PV + Battery Storage",
+   "stage": "Stage 2",
+   "status": "Canceled",
+   "island": "Big Island",
+   "location": "Puako, South Kohala",
+   "developer": "ENGIE Development, LLC",
+   "tech": "Solar + BESS",
+   "year": "n/a",
+   "mw": 60,
+   "mwh": 240,
+   "comment": "",
+   "url": "https://www.hawaiianelectric.com/clean-energy-hawaii/our-clean-energy-portfolio/renewable-project-status-board"
+  },
+  {
+   "name": "Pulehu Solar",
+   "stage": "Stage 2",
+   "status": "Canceled",
+   "island": "Maui",
+   "location": "Pulehu",
+   "developer": "Longroad Development Company, LLC",
+   "tech": "Solar + BESS",
+   "year": "n/a",
+   "mw": 40,
+   "mwh": 160,
+   "comment": "",
+   "url": "https://www.hawaiianelectric.com/clean-energy-hawaii/our-clean-energy-portfolio/renewable-project-status-board"
+  },
+  {
+   "name": "Waikoloa Village Solar + Storage",
+   "stage": "Stage 2",
+   "status": "Canceled",
+   "island": "Big Island",
+   "location": "Waikoloa",
+   "developer": "EDF Renewables Development, Inc.",
+   "tech": "Solar + BESS",
+   "year": "n/a",
+   "mw": 60,
+   "mwh": 240,
+   "comment": "",
+   "url": "https://www.hawaiianelectric.com/clean-energy-hawaii/our-clean-energy-portfolio/renewable-project-status-board"
+  },
+  {
+   "name": "Keahole Battery Energy Storage",
+   "stage": "Stage 2",
+   "status": "Awaiting PUC Approval",
+   "island": "Big Island",
+   "location": "Kailua-Kona",
+   "developer": "Hawaiian Electric Company",
+   "tech": "BESS (standalone)",
+   "year": "2025",
+   "mw": 12,
+   "mwh": 12,
+   "comment": "",
+   "url": "https://www.hawaiianelectric.com/clean-energy-hawaii/our-clean-energy-portfolio/renewable-project-status-board"
+  },
+  {
+   "name": "Puuloa Solar",
+   "stage": "Stage 3",
+   "status": "Selected",
+   "island": "Oahu",
+   "location": "",
+   "developer": "Ameresco, Inc.",
+   "tech": "Solar + BESS",
+   "year": "2026",
+   "mw": 6,
+   "mwh": 30,
+   "comment": "Formal withdrawal on 10/7/2024 due to financing challenges",
+   "url": "https://www.hawaiianelectric.com/clean-energy-hawaii/our-clean-energy-portfolio/renewable-project-status-board"
+  },
+  {
+   "name": "Kuihelani Phase 2 Solar",
+   "stage": "Stage 3",
+   "status": "Selected",
+   "island": "Maui",
+   "location": "",
+   "developer": "AES Corporation",
+   "tech": "Solar + BESS",
+   "year": "2027",
+   "mw": 40,
+   "mwh": 160,
+   "comment": "",
+   "url": "https://www.hawaiianelectric.com/clean-energy-hawaii/our-clean-energy-portfolio/renewable-project-status-board"
+  },
+  {
+   "name": "Mahi Solar and Storage (Rebid)",
+   "stage": "Stage 3",
+   "status": "Selected",
+   "island": "Oahu",
+   "location": "",
+   "developer": "Longroad Development Company, LLC",
+   "tech": "Solar + BESS",
+   "year": "2027",
+   "mw": 120,
+   "mwh": 480,
+   "comment": "Formal withdrawal on 10/7/2024 due to financing challenges",
+   "url": "https://www.hawaiianelectric.com/clean-energy-hawaii/our-clean-energy-portfolio/renewable-project-status-board"
+  },
+  {
+   "name": "Pulehu Solar & Storage (Rebid, smaller)",
+   "stage": "Stage 3",
+   "status": "Selected",
+   "island": "Maui",
+   "location": "",
+   "developer": "Longroad Energy Holdings LLC",
+   "tech": "Solar + BESS",
+   "year": "2027",
+   "mw": 20,
+   "mwh": 80,
+   "comment": "",
+   "url": "https://www.hawaiianelectric.com/clean-energy-hawaii/our-clean-energy-portfolio/renewable-project-status-board"
+  },
+  {
+   "name": "Keamuku Solar",
+   "stage": "Stage 3",
+   "status": "Selected",
+   "island": "Big Island",
+   "location": "",
+   "developer": "AES Corporation",
+   "tech": "Solar + BESS",
+   "year": "2030",
+   "mw": 86,
+   "mwh": 344,
+   "comment": "",
+   "url": "https://www.hawaiianelectric.com/clean-energy-hawaii/our-clean-energy-portfolio/renewable-project-status-board"
+  },
+  {
+   "name": "Makana La",
+   "stage": "Stage 3",
+   "status": "Canceled",
+   "island": "Oahu",
+   "location": "",
+   "developer": "Clearway Energy Group LLC",
+   "tech": "Solar + BESS",
+   "year": "2027",
+   "mw": 80,
+   "mwh": 480,
+   "comment": "",
+   "url": "https://www.hawaiianelectric.com/clean-energy-hawaii/our-clean-energy-portfolio/renewable-project-status-board"
+  },
+  {
+   "name": "Puu Hao Solar",
+   "stage": "Stage 3",
+   "status": "Canceled",
+   "island": "Maui",
+   "location": "",
+   "developer": "AES Corporation",
+   "tech": "Solar + BESS",
+   "year": "2027",
+   "mw": 20,
+   "mwh": 80,
+   "comment": "",
+   "url": "https://www.hawaiianelectric.com/clean-energy-hawaii/our-clean-energy-portfolio/renewable-project-status-board"
+  },
+  {
+   "name": "Puako Solar",
+   "stage": "Stage 3",
+   "status": "Canceled",
+   "island": "Big Island",
+   "location": "",
+   "developer": "Clearway Energy Group LLC",
+   "tech": "Solar + BESS",
+   "year": "2028",
+   "mw": 60,
+   "mwh": 240,
+   "comment": "Original Stage 2 proposal was for 40 MW",
+   "url": "https://www.hawaiianelectric.com/clean-energy-hawaii/our-clean-energy-portfolio/renewable-project-status-board"
+  },
+  {
+   "name": "Kaiwiki Solar",
+   "stage": "Stage 3",
+   "status": "Canceled",
+   "island": "Big Island",
+   "location": "",
+   "developer": "Clearway Energy Group LLC",
+   "tech": "Solar + BESS",
+   "year": "n/a",
+   "mw": 55,
+   "mwh": 220,
+   "comment": "",
+   "url": "https://www.hawaiianelectric.com/clean-energy-hawaii/our-clean-energy-portfolio/renewable-project-status-board"
+  },
+  {
+   "name": "Puuloa Energy",
+   "stage": "Stage 3",
+   "status": "Selected",
+   "island": "Oahu",
+   "location": "",
+   "developer": "Ameresco, Inc.",
+   "tech": "Internal Combustion (biofuel)",
+   "year": "2027",
+   "mw": 99,
+   "mwh": null,
+   "comment": "",
+   "url": "https://www.hawaiianelectric.com/clean-energy-hawaii/our-clean-energy-portfolio/renewable-project-status-board"
+  },
+  {
+   "name": "Waiau Repower",
+   "stage": "Stage 3",
+   "status": "Selected",
+   "island": "Oahu",
+   "location": "",
+   "developer": "Hawaiian Electric Company, Inc.",
+   "tech": "Combustion Turbine (biofuel)",
+   "year": "2033",
+   "mw": 253,
+   "mwh": null,
+   "comment": "Six new simple-cycle combustion turbines replacing aging oil-fired steam units; can run on biodiesel, diesel, and potentially hydrogen",
+   "url": "https://www.hawaiianelectric.com/clean-energy-hawaii/our-clean-energy-portfolio/renewable-project-status-board"
+  },
+  {
+   "name": "Hamakua Firm Renewable Energy",
+   "stage": "Stage 3",
+   "status": "Selected",
+   "island": "Big Island",
+   "location": "",
+   "developer": "Pacific Current LLC",
+   "tech": "Combined Cycle + BESS",
+   "year": "2030",
+   "mw": 60,
+   "mwh": null,
+   "comment": "Fuel conversion only",
+   "url": "https://www.hawaiianelectric.com/clean-energy-hawaii/our-clean-energy-portfolio/renewable-project-status-board"
+  },
+  {
+   "name": "Ukiu Energy",
+   "stage": "Stage 3",
+   "status": "Selected",
+   "island": "Maui",
+   "location": "",
+   "developer": "Ameresco, Inc.",
+   "tech": "Internal Combustion (biofuel)",
+   "year": "2027",
+   "mw": 40,
+   "mwh": null,
+   "comment": "",
+   "url": "https://www.hawaiianelectric.com/clean-energy-hawaii/our-clean-energy-portfolio/renewable-project-status-board"
+  },
+  {
+   "name": "Par Hawaii Renewable Combined Heat and Power",
+   "stage": "Stage 3",
+   "status": "Canceled",
+   "island": "Oahu",
+   "location": "",
+   "developer": "Par Hawaii Refining, LLC",
+   "tech": "Renewable CHP",
+   "year": "2027",
+   "mw": 33.9,
+   "mwh": null,
+   "comment": "33.9 MWac nameplate synchronous generator; 30.6 MWac net output; GE LM2500+ DLE gas turbine",
+   "url": "https://www.hawaiianelectric.com/clean-energy-hawaii/our-clean-energy-portfolio/renewable-project-status-board"
+  },
+  {
+   "name": "Kalaeloa CC (PPA Extension)",
+   "stage": "Stage 3",
+   "status": "Selected",
+   "island": "Oahu",
+   "location": "",
+   "developer": "Kalaeloa Partners, L.P.",
+   "tech": "Combustion Turbine (biofuel)",
+   "year": "2033",
+   "mw": 208,
+   "mwh": null,
+   "comment": "",
+   "url": "https://www.hawaiianelectric.com/clean-energy-hawaii/our-clean-energy-portfolio/renewable-project-status-board"
+  },
+  {
+   "name": "Kaheawa Wind 1 (PPA Extension)",
+   "stage": "Stage 3",
+   "status": "Selected",
+   "island": "Maui",
+   "location": "",
+   "developer": "Terraform US",
+   "tech": "Wind",
+   "year": "n/a",
+   "mw": 30,
+   "mwh": 120,
+   "comment": "No change — PPA extension only",
+   "url": "https://www.hawaiianelectric.com/clean-energy-hawaii/our-clean-energy-portfolio/renewable-project-status-board"
+  }
+ ]
+}
+</script>
+
+<script>
+/* =====================================================================
+   DATA lives in the JSON block above (id="projectData").
+   Each project can carry a `url`, rendered as a hyperlink on the
+   project name. Comments render as numbered footnotes beneath the
+   table. Update via the CSV panel, then "Save dashboard" to produce
+   a new HTML file with the data baked in.
+===================================================================== */
+const STATUS_BOARD = "https://www.hawaiianelectric.com/clean-energy-hawaii/our-clean-energy-portfolio/renewable-project-status-board";
+
+/* Pristine copy of this page's source, captured before anything renders.
+   Used by "Save dashboard" to write out a new HTML file with current data. */
+const PRISTINE = "<!DOCTYPE html>\n" + document.documentElement.outerHTML;
+
+const DATA = JSON.parse(document.getElementById("projectData").textContent);
+let PROJECTS = DATA.projects;
+document.getElementById("snapshotLine").textContent = DATA.meta.snapshot;
+
+/* ---------------------------------------------------------------- */
+const KNOWN_STATUS_ORDER = ["Operating","Construction","Awaiting PUC Approval","Selected","Canceled"];
+const KNOWN_ISLAND_ORDER = ["Oahu","Maui","Big Island"];
+const KNOWN_COLOR = {
+  "Operating":"var(--c-operating)",
+  "Construction":"var(--c-construction)",
+  "Awaiting PUC Approval":"var(--c-puc)",
+  "Selected":"var(--c-selected)",
+  "Canceled":"var(--c-canceled)"
+};
+const EXTRA_PALETTE = ["#C0623B","#3B8EA5","#8A7A2B","#A54A7C","#4E6E58"];
+
+let STATUSES=[], ISLANDS=[], STATUS_COLOR={};
+
+const slug = s => s.toLowerCase().replace(/[^a-z0-9]+/g,"-");
+const fmt = n => (Math.round(n*10)/10).toLocaleString("en-US");
+const esc = s => String(s??"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+
+const state = {
+  activeStatuses: new Set(),
+  stage:"", island:"", tech:"", search:"",
+  sortKey:null, sortDir:1
+};
+
+/* derive statuses/islands/colors + rebuild filter options from data */
+function rebuildDomains(keepFilters=false){
+  const present = arr => [...new Set(arr)];
+  const sPresent = present(PROJECTS.map(p=>p.status));
+  STATUSES = KNOWN_STATUS_ORDER.filter(s=>sPresent.includes(s))
+              .concat(sPresent.filter(s=>!KNOWN_STATUS_ORDER.includes(s)).sort());
+  const iPresent = present(PROJECTS.map(p=>p.island));
+  ISLANDS = KNOWN_ISLAND_ORDER.filter(i=>iPresent.includes(i))
+              .concat(iPresent.filter(i=>!KNOWN_ISLAND_ORDER.includes(i)).sort());
+  STATUS_COLOR={}; let x=0;
+  STATUSES.forEach(s=>{ STATUS_COLOR[s]=KNOWN_COLOR[s] || EXTRA_PALETTE[x++ % EXTRA_PALETTE.length]; });
+
+  if(!keepFilters){
+    state.activeStatuses = new Set(STATUSES);
+    state.stage=state.island=state.tech=state.search="";
+    state.sortKey=null; state.sortDir=1;
+    document.getElementById("fSearch").value="";
+  }
+
+  const fill=(id,vals)=>{
+    const sel=document.getElementById(id);
+    const cur=sel.value;
+    sel.innerHTML='<option value="">All</option>';
+    vals.forEach(v=>{const o=document.createElement("option");o.textContent=v;sel.appendChild(o);});
+    sel.value = vals.includes(cur)? cur : "";
+  };
+  fill("fStage", [...new Set(PROJECTS.map(p=>p.stage))].sort());
+  fill("fIsland", ISLANDS);
+  fill("fTech", [...new Set(PROJECTS.map(p=>p.tech))].sort());
+
+  document.getElementById("summaryHead").innerHTML =
+    "<th>Status</th>"+ISLANDS.map(i=>`<th>${esc(i)}</th>`).join("")+"<th>Total</th>";
+}
+
+/* ------- filtering ------- */
+function filtered(ignoreStatus=false){
+  const q = state.search.trim().toLowerCase();
+  return PROJECTS.filter(p =>
+    (ignoreStatus || state.activeStatuses.has(p.status)) &&
+    (!state.stage || p.stage===state.stage) &&
+    (!state.island || p.island===state.island) &&
+    (!state.tech || p.tech===state.tech) &&
+    (!q || [p.name,p.developer,p.location,p.tech,p.comment].join(" ").toLowerCase().includes(q))
+  );
+}
+
+/* ------- legend ------- */
+function renderLegend(){
+  const el = document.getElementById("legend");
+  el.innerHTML = "";
+  STATUSES.forEach(s=>{
+    const chip=document.createElement("button");
+    chip.className="chip"+(state.activeStatuses.has(s)?"":" off");
+    chip.setAttribute("aria-pressed", state.activeStatuses.has(s));
+    chip.innerHTML=`<span class="dot" style="background:${STATUS_COLOR[s]}"></span>${esc(s)}`;
+    chip.onclick=()=>{
+      state.activeStatuses.has(s) ? state.activeStatuses.delete(s) : state.activeStatuses.add(s);
+      renderAll();
+    };
+    el.appendChild(chip);
+  });
+}
+
+/* ------- chart ------- */
+const tooltip = document.getElementById("tooltip");
+function renderChart(){
+  const rows = filtered();
+  const byIsland = {};
+  ISLANDS.forEach(i=>{ byIsland[i]={}; STATUSES.forEach(s=>byIsland[i][s]={mw:0,n:0}); });
+  rows.forEach(p=>{ if(byIsland[p.island]){ byIsland[p.island][p.status].mw += p.mw; byIsland[p.island][p.status].n++; }});
+
+  const maxMW = Math.max(1, ...ISLANDS.map(i=>STATUSES.reduce((a,s)=>a+byIsland[i][s].mw,0)));
+  const chart = document.getElementById("chart");
+  chart.innerHTML = "";
+
+  ISLANDS.forEach(island=>{
+    const total = STATUSES.reduce((a,s)=>a+byIsland[island][s].mw,0);
+    const row = document.createElement("div"); row.className="bar-row";
+    row.innerHTML = `<div class="bar-head"><span class="island">${esc(island)}</span><span class="mw">${fmt(total)} MW</span></div>`;
+    const track = document.createElement("div"); track.className="bar-track";
+    STATUSES.forEach(s=>{
+      const d = byIsland[island][s];
+      if(d.mw<=0) return;
+      const seg=document.createElement("div");
+      seg.className="seg";
+      seg.style.width=(d.mw/maxMW*100)+"%";
+      seg.style.background=STATUS_COLOR[s];
+      if(d.mw/maxMW*100>7) seg.innerHTML=`<span class="seg-label">${fmt(d.mw)}</span>`;
+      seg.addEventListener("mousemove",e=>{
+        tooltip.style.display="block";
+        tooltip.innerHTML=`<strong>${esc(island)} — ${esc(s)}</strong><br>${fmt(d.mw)} MW · ${d.n} project${d.n!==1?"s":""}<br>${fmt(d.mw/Math.max(total,1)*100)}% of island total`;
+        tooltip.style.left=Math.min(e.clientX+14, window.innerWidth-230)+"px";
+        tooltip.style.top=(e.clientY+16)+"px";
+      });
+      seg.addEventListener("mouseleave",()=>tooltip.style.display="none");
+      track.appendChild(seg);
+    });
+    row.appendChild(track);
+    chart.appendChild(row);
+  });
+}
+
+/* ------- summary table ------- */
+function renderSummary(){
+  const rows = filtered(true);
+  const tbody = document.querySelector("#summaryTable tbody");
+  const tfoot = document.querySelector("#summaryTable tfoot");
+  tbody.innerHTML=""; tfoot.innerHTML="";
+  const colTotals={}; ISLANDS.forEach(i=>colTotals[i]=0); let grand=0;
+
+  STATUSES.forEach(s=>{
+    if(!state.activeStatuses.has(s)) return;
+    const vals = ISLANDS.map(i=>rows.filter(p=>p.island===i && p.status===s).reduce((a,p)=>a+p.mw,0));
+    const rowTotal = vals.reduce((a,b)=>a+b,0);
+    ISLANDS.forEach((i,ix)=>colTotals[i]+=vals[ix]);
+    grand += rowTotal;
+    const tr=document.createElement("tr");
+    tr.innerHTML=`<td><span class="swatch" style="background:${STATUS_COLOR[s]}"></span>${esc(s)}</td>`+
+      vals.map(v=>`<td>${v?fmt(v):"–"}</td>`).join("")+`<td><strong>${rowTotal?fmt(rowTotal):"–"}</strong></td>`;
+    tbody.appendChild(tr);
+  });
+
+  tfoot.innerHTML=`<tr><td>Total</td>${ISLANDS.map(i=>`<td>${fmt(colTotals[i])}</td>`).join("")}<td>${fmt(grand)}</td></tr>`;
+
+  const parts=[];
+  if(state.stage) parts.push(state.stage);
+  if(state.island) parts.push(state.island);
+  if(state.tech) parts.push(state.tech);
+  if(state.search.trim()) parts.push(`search “${state.search.trim()}”`);
+  document.getElementById("summaryNote").textContent =
+    (parts.length? "Filtered to: "+parts.join(" · ")+". " : "All stages, islands, and technologies. ") +
+    "Standalone BESS, firm-capacity, and PPA-extension projects are included; use the Technology filter to isolate Solar + BESS.";
+}
+
+/* ------- project table (comments as footnotes) ------- */
+function renderTable(){
+  const tbody=document.getElementById("projBody");
+  tbody.innerHTML="";
+  let rows = filtered();
+
+  if(state.sortKey){
+    const k=state.sortKey, dir=state.sortDir;
+    rows=[...rows].sort((a,b)=>{
+      let va=a[k], vb=b[k];
+      if(k==="mw"||k==="mwh"){ va=va??-1; vb=vb??-1; return (va-vb)*dir; }
+      if(k==="year"){ va=parseInt(va)||9999; vb=parseInt(vb)||9999; return (va-vb)*dir; }
+      return String(va??"").localeCompare(String(vb??""))*dir;
+    });
+  }
+
+  const notes=[];
+  rows.forEach(p=>{
+    let sup="";
+    if(p.comment && p.comment.trim()){
+      notes.push({name:p.name, text:p.comment.trim()});
+      sup=`<sup>${notes.length}</sup>`;
+    }
+    const tr=document.createElement("tr");
+    tr.className="st-"+slug(p.status);
+    tr.innerHTML=`
+      <td class="pname"><a class="clamp2" href="${esc(p.url)}" target="_blank" rel="noopener" title="Open project details for ${esc(p.name)}">${esc(p.name)}<span class="ext">↗</span></a>${sup}</td>
+      <td><span class="stage-tag">${esc(p.stage).replace("Stage ","S")}</span></td>
+      <td><span class="badge" style="background:${STATUS_COLOR[p.status]}">${esc(p.status)}</span></td>
+      <td>${esc(p.island)}</td>
+      <td class="cell-loc" title="${esc(p.location)}">${esc(p.location)||"—"}</td>
+      <td><span class="clamp2" title="${esc(p.developer)}">${esc(p.developer)}</span></td>
+      <td class="cell-tech" title="${esc(p.tech)}">${esc(p.tech)}</td>
+      <td class="num">${esc(p.year)}</td>
+      <td class="num">${fmt(p.mw)}</td>
+      <td class="num">${p.mwh!=null?fmt(p.mwh):"—"}</td>`;
+    tbody.appendChild(tr);
+  });
+
+  /* footnotes */
+  const notesBox=document.getElementById("tableNotes");
+  const list=document.getElementById("notesList");
+  list.innerHTML="";
+  notes.forEach(n=>{
+    const li=document.createElement("li");
+    li.innerHTML=`<strong>${esc(n.name)}:</strong> ${esc(n.text)}`;
+    list.appendChild(li);
+  });
+  notesBox.style.display = notes.length? "block":"none";
+
+  document.getElementById("emptyMsg").style.display = rows.length? "none":"block";
+  const totMW = rows.reduce((a,p)=>a+p.mw,0);
+  document.getElementById("rowCount").textContent = `${rows.length} of ${PROJECTS.length} projects · ${fmt(totMW)} MW shown`;
+
+  document.querySelectorAll("#projTable thead th").forEach(th=>{
+    const base=th.textContent.replace(/[▲▼]\s*$/,"").trim();
+    th.innerHTML = base + (th.dataset.k===state.sortKey ? `<span class="arrow">${state.sortDir>0?"▲":"▼"}</span>` : "");
+  });
+}
+
+/* ------- wiring ------- */
+function renderAll(){ renderLegend(); renderChart(); renderSummary(); renderTable(); }
+
+document.getElementById("fStage").onchange = e=>{state.stage=e.target.value; renderAll();};
+document.getElementById("fIsland").onchange = e=>{state.island=e.target.value; renderAll();};
+document.getElementById("fTech").onchange = e=>{state.tech=e.target.value; renderAll();};
+document.getElementById("fSearch").oninput = e=>{state.search=e.target.value; renderAll();};
+document.getElementById("btnReset").onclick = ()=>{
+  state.stage=state.island=state.tech=state.search="";
+  state.activeStatuses=new Set(STATUSES);
+  state.sortKey=null;
+  ["fStage","fIsland","fTech"].forEach(id=>document.getElementById(id).value="");
+  document.getElementById("fSearch").value="";
+  renderAll();
+};
+document.getElementById("toggleColor").onchange = e=>{
+  document.getElementById("projBody").classList.toggle("colored", e.target.checked);
+};
+document.querySelectorAll("#projTable thead th").forEach(th=>{
+  th.addEventListener("click",()=>{
+    const k=th.dataset.k;
+    if(state.sortKey===k){ state.sortDir*=-1; } else { state.sortKey=k; state.sortDir=1; }
+    renderTable();
+  });
+});
+
+/* =====================================================================
+   CSV UPDATE — drop in a revised CSV to refresh everything
+===================================================================== */
+function parseCSV(text){
+  const rows=[]; let row=[], cur="", inQ=false;
+  for(let i=0;i<text.length;i++){
+    const ch=text[i];
+    if(inQ){
+      if(ch==='"'){ if(text[i+1]==='"'){cur+='"';i++;} else inQ=false; }
+      else cur+=ch;
+    } else {
+      if(ch==='"') inQ=true;
+      else if(ch===','){ row.push(cur); cur=""; }
+      else if(ch==='\n'){ row.push(cur); rows.push(row); row=[]; cur=""; }
+      else if(ch==='\r'){ /* skip */ }
+      else cur+=ch;
+    }
+  }
+  if(cur.length||row.length){ row.push(cur); rows.push(row); }
+  return rows.filter(r=>r.some(c=>String(c).trim()!==""));
+}
+
+function headerKey(h){
+  const n=h.toLowerCase().replace(/[^a-z]/g,"");
+  if(n.includes("name")||n==="project") return "name";
+  if(n.includes("stage")) return "stage";
+  if(n.includes("status")) return "status";
+  if(n.includes("island")) return "island";
+  if(n.includes("location")) return "location";
+  if(n.includes("developer")) return "developer";
+  if(n.includes("tech")) return "tech";
+  if(n.includes("completion")||n==="year"||n.includes("gcod")) return "year";
+  if(n.includes("power")||n==="mw") return "mw";
+  if(n.includes("energy")||n==="mwh") return "mwh";
+  if(n.includes("comment")||n.includes("note")) return "comment";
+  if(n.includes("url")||n.includes("link")) return "url";
+  return null;
+}
+
+function loadCSVText(text, fileName){
+  const status=document.getElementById("upStatus");
+  try{
+    const rows=parseCSV(text);
+    if(rows.length<2) throw new Error("The file has no data rows.");
+    const map=rows[0].map(headerKey);
+    const required=["name","stage","status","island","mw"];
+    const missing=required.filter(r=>!map.includes(r));
+    if(missing.length) throw new Error("Missing required column(s): "+missing.join(", ")+".");
+
+    const projects=[];
+    for(let r=1;r<rows.length;r++){
+      const p={name:"",stage:"",status:"",island:"",location:"",developer:"",tech:"",year:"",mw:null,mwh:null,comment:"",url:STATUS_BOARD};
+      rows[r].forEach((cell,c)=>{
+        const k=map[c]; if(!k) return;
+        const v=String(cell).trim();
+        if(k==="mw"||k==="mwh"){
+          const num=parseFloat(v.replace(/,/g,""));
+          p[k]=isFinite(num)? num : null;
+        } else if(v){ p[k]=v; }
+      });
+      if(!p.name) continue;                          // skip blank/spacer rows
+      if(p.mw==null) p.mw=0;
+      projects.push(p);
+    }
+    if(!projects.length) throw new Error("No valid project rows found.");
+
+    PROJECTS=projects;
+    rebuildDomains(false);
+    renderAll();
+    status.className="up-status ok";
+    status.textContent=`Loaded ${projects.length} projects from ${fileName}. Chart, summary, and table updated. Click Save dashboard to keep this version.`;
+    document.getElementById("snapshotLine").textContent=
+      `Hawaii Natural Energy Institute, Updated: ${new Date().toLocaleDateString("en-US",{year:"numeric",month:"long",day:"numeric"})} - Capacity shown in MW (AC)`;
+  }catch(err){
+    status.className="up-status err";
+    status.textContent="Could not load CSV: "+err.message+" Expected columns are listed below.";
+  }
+}
+
+const dz=document.getElementById("dropzone");
+const fi=document.getElementById("fileInput");
+function readFile(file){
+  if(!file) return;
+  const reader=new FileReader();
+  reader.onload=e=>loadCSVText(e.target.result, file.name);
+  reader.readAsText(file);
+}
+dz.addEventListener("click",()=>fi.click());
+dz.addEventListener("keydown",e=>{ if(e.key==="Enter"||e.key===" "){ e.preventDefault(); fi.click(); }});
+fi.addEventListener("change",e=>{ readFile(e.target.files[0]); fi.value=""; });
+["dragenter","dragover"].forEach(ev=>dz.addEventListener(ev,e=>{e.preventDefault();dz.classList.add("drag");}));
+["dragleave","drop"].forEach(ev=>dz.addEventListener(ev,e=>{e.preventDefault();dz.classList.remove("drag");}));
+dz.addEventListener("drop",e=>readFile(e.dataTransfer.files[0]));
+
+/* =====================================================================
+   SAVE — write a new self-contained HTML with the current data baked in,
+   and export the current data back to CSV.
+===================================================================== */
+function download(name, text, mime){
+  const blob = new Blob([text], {type: mime});
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(()=>URL.revokeObjectURL(a.href), 5000);
+}
+const dateStamp = () => new Date().toISOString().slice(0,10);
+
+document.getElementById("btnSaveHtml").onclick = () => {
+  const snapshot = document.getElementById("snapshotLine").textContent;
+  const json = JSON.stringify({meta:{snapshot}, projects: PROJECTS}, null, 1)
+                 .replace(/<\//g, "<\\/");   // keep "</" from closing the script tag
+  const re = new RegExp('(<script type="application/json" id="projectData">)[^]*?(</scr' + 'ipt>)');
+  const out = PRISTINE.replace(re, (m, open, close) => open + "\n" + json + "\n" + close);
+  download("hawaii-procurement-dashboard-" + dateStamp() + ".html", out, "text/html");
+  const status = document.getElementById("upStatus");
+  status.className = "up-status ok";
+  status.textContent = "Saved. The downloaded HTML opens with the current data built in — use it in place of this file.";
+};
+
+document.getElementById("btnExportCsv").onclick = () => {
+  const q = v => { v = String(v ?? ""); return /[",\n]/.test(v) ? '"' + v.replace(/"/g,'""') + '"' : v; };
+  const header = ["Name","Stage","Status","Island","Location","Developer","Technology","Estimated Completion","Power (MW)","Energy (MWh)","Comments","URL"];
+  const lines = [header.join(",")].concat(PROJECTS.map(p =>
+    [p.name,p.stage,p.status,p.island,p.location,p.developer,p.tech,p.year,p.mw ?? "",p.mwh ?? "",p.comment,p.url].map(q).join(",")
+  ));
+  download("hawaii-procurement-projects-" + dateStamp() + ".csv", lines.join("\r\n"), "text/csv");
+};
+
+/* ------- init ------- */
+rebuildDomains(false);
+renderAll();
+</script></body></html>
