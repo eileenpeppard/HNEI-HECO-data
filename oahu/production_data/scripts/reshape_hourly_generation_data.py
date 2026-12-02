@@ -5,6 +5,7 @@ from pathlib import Path
 def process_excel_file(file_path):
     """
     Process a single Excel file — all worksheets — and reshape each to long format.
+    Rows outside the report's own month are dropped (see below).
 
     Parameters:
     file_path: Path to the Excel file
@@ -42,6 +43,18 @@ def process_excel_file(file_path):
             if len(df) == 0:
                 print(f"    WARNING: No valid data rows found in sheet '{sheet}' — skipping.")
                 continue
+
+            # Keep only rows in the report month (the most common year-month).
+            # Guards against a report that runs through 00:00 on the 1st of the
+            # next month, which would overlap — with a different value — the
+            # first row of the next month's report.
+            report_month = df['DateTime'].dt.to_period('M').mode()[0]
+            in_month = df['DateTime'].dt.to_period('M') == report_month
+            dropped = (~in_month).sum()
+            if dropped:
+                print(f"    Report month {report_month}: dropping {dropped} row(s) outside it "
+                      f"({', '.join(str(t) for t in df.loc[~in_month, 'DateTime'])})")
+            df = df[in_month].copy()
 
             # Reshape from wide to long format
             df_long = df.melt(
