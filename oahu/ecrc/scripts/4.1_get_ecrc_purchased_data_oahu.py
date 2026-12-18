@@ -6,26 +6,40 @@ Replaces the old purchased_1 / purchased_2 / purchased_3 scripts with a
 single run:
 
   1. extract_all()  - parse each purchased_component PDF into a per-filing
-                       DataFrame (Line, PURCHASED ENERGY COMPONENT, <date>).
-  2. combine()       - merge all per-filing DataFrames into one wide table
-                       (one column per effective date).
-  3. process()       - reshape to long format (price + % of purchased per
-                       ERC per date), join, and clean.
+                       long table (date, section, line, erc_name, value).
+  2. combine()       - stack all per-filing tables into one.
+  3. process()       - pair each ERC's price with its % of purchased energy
+                       per date, and clean.
+
+Plant names are read from the PDF itself, row by row, NOT looked up by line
+number. HECO renumbers lines and adds plants from time to time (e.g. the
+December 2026 filing moved PAR Hawaii On Peak from line 48 to 47 and replaced
+"Unused" with AES Mountain View Solar / Waiawa Phase 2 Solar), so a fixed
+line-number template attaches values to the wrong plants.
+
+Which block a row belongs to comes from the section headers in the PDF:
+  "PURCHASED ENERGY PRICE - ..."   -> price (cents/kWh)
+  "PURCHASED ENERGY KWH MIX - ..." -> % of purchased
+A block ends at the next header or at a "Subtotal"/"Total" row.
 
 Usage:
-    python get_ecrc_purchased_data_oahu.py                  # run all steps
-    python get_ecrc_purchased_data_oahu.py --no-intermediate # skip writing per-stage debug CSVs
+    python 4.1_get_ecrc_purchased_data_oahu.py                  # run all steps
+    python 4.1_get_ecrc_purchased_data_oahu.py --no-intermediate # skip writing per-stage debug CSVs
 
-Intermediate CSVs (one per PDF, plus the combined wide table) are written to
-csv_output/_intermediate/ for debugging a specific filing or date column.
+Intermediate CSVs (one per PDF, plus the combined table) are written to
+csv_output/_intermediate/ for debugging a specific filing.
 The final result is always csv_output/purchased_energy.csv.
+
+It also writes csv_output/erc_list_from_filing.csv: every ERC in the output
+with fossil/renewable (from the section header it sits under),
+price_included_in_erc_filing ('no' when the price is 0) and erc_group
+(see deduce_erc_group). 4.2 inserts the ones missing from oahu.erc_list.
 """
 
 import argparse
 import re
 import statistics
 from datetime import datetime
-from collections import defaultdict
 from pathlib import Path
 
 import pdfplumber
@@ -35,113 +49,39 @@ import pandas as pd
 # PATHS
 # -------------------------------------------------
 BASE_DIR = Path(__file__).resolve().parent.parent / "purchased_component"
-TEMPLATE_FILE = BASE_DIR / "Template_purchased.csv"
 ERC_LIST_CSV = BASE_DIR / "erc_list.csv"
 OUTPUT_DIR = BASE_DIR / "csv_output"
 INTERMEDIATE_DIR = OUTPUT_DIR / "_intermediate"
 FINAL_CSV = OUTPUT_DIR / "purchased_energy.csv"
+# One row per ERC in this run, classified from the filing; 4.2 inserts the
+# ones not yet in oahu.erc_list
+ERC_LIST_FROM_FILING_CSV = OUTPUT_DIR / "erc_list_from_filing.csv"
+ERC_LIST_COLUMNS = ["erc_name", "fossil/renewable", "price_included_in_erc_filing", "erc_group"]
 
-# -------------------------------------------------
-# LEFT SIDE LINES (48-100) - spatial extraction
-# -------------------------------------------------
-LEFT_SIDE_LINES = {
-    # Fossil + Renewable Prices
-    "48", "49", "50", "51", "52", "53",
-    "54", "55", "56", "57", "58", "59", "60", "61", "62", "63",
-    "64", "65", "66", "67", "67.1", "67.2", "67.3", "67.4", "67.5", "67.6",
-
-    # MIX % LEFT SIDE
-    "68", "69", "70", "71", "72", "73", "73a",
-    "74", "75", "76", "77", "78", "79", "80", "81", "82", "83", "84", "85", "86",
-    "87", "87.1", "87.2", "87.3", "87.4", "87.5", "87.6", "87a", "87b", "87c", "87d",
-
-    # Composite calc left side
-    "88", "89", "90", "91", "92", "93", "94", "95", "96", "97", "98", "99", "100",
-}
-
-# -------------------------------------------------
-# RIGHT SIDE LINES (124-138) - text-scanning extraction
-# -------------------------------------------------
-RIGHT_SIDE_LINES = {
-    "124", "125", "126", "127", "128", "129", "130", "131",
-    "132", "133", "134", "135", "136", "137", "138",
-}
-
-# Price / percentage line groupings used in the final reshape (from old step 3)
-PRICE_LINES = [
-    "48", "49", "50", "51", "52", "53", "54", "55", "56", "57", "58", "59",
-    "60", "61", "62", "63", "64", "65", "66", "67", "67.1", "67.2", "67.3",
-    "67.4", "67.5", "67.6",
-]
-PCT_LINES = [
-    "68", "69", "70", "71", "72", "73", "73a", "74", "75", "76", "77", "78",
-    "79", "80", "81", "82", "83", "84", "85", "86", "87", "87.1", "87.2",
-    "87.3", "87.4", "87.5", "87.6", "87a", "87b",
-]
+EXTRACT_COLUMNS = ["date", "section", "fuel_type", "line", "erc_name", "value"]
 
 # -------------------------------------------------
 # REGEX HELPERS
 # -------------------------------------------------
 float_pattern = re.compile(r'^[+-]?\d+\.\d+$')
-five_decimal_pattern = re.compile(r'^\d+\.\d{5}$')   # Special for line 90
 line_id_pattern = re.compile(r'^\d+(\.\d+)?[A-Za-z]?$')
 
-# Right-side decimal finder (decimal only, negative via parentheses, optional %)
-decimal_pattern = re.compile(r'\(?\s*(-?\d+\.\d+)\s*\)?%?')
+# Section headers in the left-hand "PURCHASED ENERGY COMPONENT" box
+PRICE_HEADER = "PURCHASED ENERGY PRICE"
+PCT_HEADER = "PURCHASED ENERGY KWH MIX"
+
+# Rows inside a price/% block that end the list of plants
+END_OF_BLOCK_PREFIXES = ("SUBTOTAL", "TOTAL")
+
+# Horizontal positions (PDF points) of the left box's line-number column
+LINE_ID_X_MIN = 60
+LINE_ID_X_MAX = 80
+# Words whose vertical centres are this close belong to the same printed row
+ROW_Y_TOLERANCE = 2.5
 
 
 def mid_y(w):
     return (w["top"] + w["bottom"]) / 2.0
-
-
-def find_value_for_right_line(line_id: str, lines: list[str]) -> str | None:
-    """
-    Handles cases where right-side line numbers appear on the same physical
-    line as left-side content.
-
-    Example: "92 WTD CMP... 6.84373 126 ECR Reconciliation Adjustment (0.0450)"
-             Here line 126's value is (0.0450) which becomes -0.0450
-    """
-    target = line_id.strip()
-
-    for i, ln in enumerate(lines):
-        pattern = rf'\b{re.escape(target)}\b'
-
-        if re.search(pattern, ln):
-            # Line 129's value (17.782) is on the NEXT line, which contains
-            # "(lines 124 + 125 + 126 + 127 + 128)"
-            if target == "129":
-                for j in range(i + 1, min(i + 4, len(lines))):
-                    if "lines 124" in lines[j] or "(lines 124" in lines[j]:
-                        matches = list(decimal_pattern.finditer(lines[j]))
-                        if matches:
-                            full = matches[-1].group(0)
-                            num = matches[-1].group(1)
-                            if full.strip().startswith("(") and full.strip().endswith(")"):
-                                if not num.startswith("-"):
-                                    num = "-" + num
-                            return num
-
-            matches = list(decimal_pattern.finditer(ln))
-            if matches:
-                full = matches[-1].group(0)
-                num = matches[-1].group(1)
-                if full.strip().startswith("(") and full.strip().endswith(")"):
-                    if not num.startswith("-"):
-                        num = "-" + num
-                return num
-
-            for j in range(i + 1, min(i + 4, len(lines))):
-                matches = list(decimal_pattern.finditer(lines[j]))
-                if matches:
-                    full = matches[-1].group(0)
-                    num = matches[-1].group(1)
-                    if full.strip().startswith("(") and full.strip().endswith(")"):
-                        if not num.startswith("-"):
-                            num = "-" + num
-                    return num
-
-    return None
 
 
 def extract_effective_date(text: str) -> str:
@@ -165,15 +105,28 @@ def extract_effective_date(text: str) -> str:
         return "Unknown_Date"
 
 
+def group_rows(words: list[dict]) -> list[list[dict]]:
+    """Group words into printed rows by vertical position, top to bottom."""
+    rows: list[list[dict]] = []
+    for w in sorted(words, key=mid_y):
+        if rows and abs(mid_y(w) - mid_y(rows[-1][0])) <= ROW_Y_TOLERANCE:
+            rows[-1].append(w)
+        else:
+            rows.append([w])
+    return [sorted(r, key=lambda w: w["x0"]) for r in rows]
+
+
 # ============================================================================
-# STEP 1: EXTRACT (one DataFrame per PDF)
+# STEP 1: EXTRACT (one long DataFrame per PDF)
 # ============================================================================
-def extract_one_pdf(
-    pdf_path: Path,
-    df_template_master: pd.DataFrame,
-    template_line_ids: set[str],
-) -> pd.DataFrame:
-    """Parse a single purchased_component PDF into a template-shaped DataFrame."""
+def extract_one_pdf(pdf_path: Path) -> pd.DataFrame:
+    """
+    Read every numbered row of the left-hand PURCHASED ENERGY COMPONENT box.
+
+    Returns columns: date, section ('price', 'pct' or 'other'), line,
+    erc_name, value. 'other' rows (subtotals, composite costs, lines 88-100)
+    are kept only so the intermediate CSV shows everything that was read.
+    """
     with pdfplumber.open(pdf_path) as pdf:
         page = pdf.pages[0]
         raw_text = page.extract_text() or ""
@@ -185,107 +138,99 @@ def extract_one_pdf(
 
     effective_date = extract_effective_date(raw_text)
     print(f"  Effective Date = {effective_date}")
-    date_col = effective_date
 
-    # -----------------------------
-    # LEFT-SIDE SPATIAL EXTRACTION (48-100)
-    # -----------------------------
-    values_by_id_left: dict[str, list[str]] = defaultdict(list)
-
+    # ---- Locate the left box's value column ----
     decimal_words = [w for w in words if float_pattern.match(w["text"])]
-    xs_values = [w["x0"] for w in decimal_words if w["x0"] > 100]
+    left_xs = [w["x0"] for w in decimal_words if 100 < w["x0"] < 400]
+    if not left_xs:
+        print("  Left numeric column not found; no data extracted.")
+        return pd.DataFrame(columns=EXTRACT_COLUMNS)
 
-    if not xs_values:
-        print("  No left-side decimals found; skipping left-side extraction.")
-    else:
-        left_xs = [x for x in xs_values if x < 400]
-        if not left_xs:
-            print("  Left numeric column not found; skipping left-side extraction.")
-        else:
-            left_val_x = statistics.mean(left_xs)
-            tolerance_x = 20
+    left_val_x = statistics.mean(left_xs)
+    tolerance_x = 20
+    value_words = [w for w in decimal_words if abs(w["x0"] - left_val_x) <= tolerance_x]
+    value_col_left = min(w["x0"] for w in value_words)
+    value_ids = {id(w) for w in value_words}
 
-            id_words = [
-                w for w in words
-                if 60 <= w["x0"] <= 100 and line_id_pattern.match(w["text"])
-            ]
+    # Only words in the left box: everything up to the end of the value column
+    value_col_right = max(w["x1"] for w in value_words)
+    left_words = [w for w in words if w["x0"] < value_col_right and w["x0"] >= LINE_ID_X_MIN]
 
-            if not id_words:
-                print("  No left-line IDs found.")
+    # ---- Walk the rows top to bottom ----
+    records: list[dict] = []
+    section = None          # 'price', 'pct', 'other' or None (before first header)
+    fuel_type = None        # 'Fossil' / 'Renewable', from the section header
+    last_base_name = ""     # e.g. 'HRRV', for rows printed as '- Off Peak'
+
+    for row in group_rows(left_words):
+        first = row[0]
+        has_id = (
+            LINE_ID_X_MIN <= first["x0"] <= LINE_ID_X_MAX
+            and line_id_pattern.match(first["text"])
+        )
+        rest = row[1:] if has_id else row
+
+        values = [w["text"] for w in rest if id(w) in value_ids]
+        name_words = [w["text"] for w in rest if id(w) not in value_ids and w["x1"] <= value_col_left]
+        name = " ".join(name_words).strip()
+        value = values[-1] if values else None
+
+        if not has_id:
+            upper = name.upper()
+            if upper.startswith(PRICE_HEADER) or upper.startswith(PCT_HEADER):
+                section = "price" if upper.startswith(PRICE_HEADER) else "pct"
+                fuel_type = (
+                    "Fossil" if "FOSSIL" in upper
+                    else "Renewable" if "RENEWABLE" in upper
+                    else None
+                )
+                last_base_name = ""
+                continue
+            if section in ("price", "pct") and name and value is not None:
+                # Plant row whose line number is missing from the PDF
+                # (e.g. Kawailoa PV in the April 2026 filing) -- keep it
+                pass
             else:
-                for vw in decimal_words:
-                    if abs(vw["x0"] - left_val_x) > tolerance_x:
-                        continue
-
-                    yv = mid_y(vw)
-                    closest_id_word = min(id_words, key=lambda iw: abs(mid_y(iw) - yv))
-                    line_id = closest_id_word["text"]
-                    text_val = vw["text"]
-
-                    # Special rule for line 90: 5-decimal value between 89 and 91
-                    if five_decimal_pattern.match(text_val):
-                        if line_id in ["89", "91"]:
-                            line_id = "90"
-
-                    if line_id in template_line_ids:
-                        values_by_id_left[line_id].append(text_val)
-
-    # -----------------------------
-    # RIGHT-SIDE TEXT LINES (124-138)
-    # -----------------------------
-    lines = raw_text.splitlines()
-
-    # -----------------------------
-    # BUILD OUTPUT DATAFRAME
-    # -----------------------------
-    df_out = df_template_master.copy()
-
-    if "Data" in df_out.columns:
-        df_out = df_out.rename(columns={"Data": date_col})
-    else:
-        raise RuntimeError("Template missing 'Data' column.")
-
-    if effective_date not in ("Unknown_Date", ""):
-        df_out.at[0, date_col] = effective_date
-
-    for idx, row in df_out.iterrows():
-        line_raw = row["Line"]
-        if pd.isna(line_raw):
-            continue
-
-        line_id = str(line_raw).strip()
-        if not line_id:
-            continue
-
-        existing = row[date_col]
-        if isinstance(existing, str) and existing.strip() not in ("", "nan", "NaN"):
-            continue
-        if pd.isna(existing) is False and not isinstance(existing, str):
-            continue
-
-        if line_id in LEFT_SIDE_LINES:
-            vals = values_by_id_left.get(line_id, [])
-            if vals:
-                df_out.at[idx, date_col] = vals[-1]
+                if value is not None and records and records[-1]["value"] is None:
+                    # Continuation line holding the value of the row above (e.g. line 88)
+                    records[-1]["value"] = value
                 continue
 
-        if line_id in RIGHT_SIDE_LINES:
-            val_r = find_value_for_right_line(line_id, lines)
-            if val_r is not None:
-                df_out.at[idx, date_col] = val_r
-                continue
+        if section is None:
+            continue  # rows above the first section header (dates etc.)
 
+        line_id = first["text"] if has_id else ""
+
+        if section in ("price", "pct"):
+            if name.upper().startswith(END_OF_BLOCK_PREFIXES):
+                section = "other"
+            elif name.startswith("-"):
+                # Name printed without the plant, e.g. '- Off Peak' under 'HRRV - On Peak'
+                name = f"{last_base_name} {name}".strip()
+            elif name:
+                last_base_name = name.split(" - ")[0].strip()
+
+        if not name and value is None:
+            continue  # blank numbered row (e.g. lines 52, 72)
+
+        records.append({
+            "date": effective_date,
+            "section": section,
+            "fuel_type": fuel_type if section in ("price", "pct") else None,
+            "line": line_id,
+            "erc_name": name,
+            "value": value,
+        })
+
+    df_out = pd.DataFrame(records, columns=EXTRACT_COLUMNS)
+    n_price = (df_out["section"] == "price").sum()
+    n_pct = (df_out["section"] == "pct").sum()
+    print(f"  Read {n_price} price rows and {n_pct} % rows")
     return df_out
 
 
 def extract_all(pdf_folder: Path, keep_intermediate: bool) -> dict[str, pd.DataFrame]:
     """Extract every purchased_component PDF in pdf_folder into DataFrames."""
-    df_template_master = pd.read_csv(TEMPLATE_FILE, dtype=str, encoding="cp1252")
-    df_template_master = df_template_master.replace("NULL", pd.NA)
-    template_line_ids = {
-        str(x).strip() for x in df_template_master["Line"].dropna().tolist()
-    }
-
     pdf_names = sorted(
         f.name for f in pdf_folder.glob("*.pdf")
         if "purchased_component" in f.name.lower()
@@ -295,7 +240,7 @@ def extract_all(pdf_folder: Path, keep_intermediate: bool) -> dict[str, pd.DataF
     for pdf_name in pdf_names:
         pdf_path = pdf_folder / pdf_name
         print(f"\nProcessing: {pdf_name}")
-        df_out = extract_one_pdf(pdf_path, df_template_master, template_line_ids)
+        df_out = extract_one_pdf(pdf_path)
 
         base = Path(pdf_name).stem
         dfs[base] = df_out
@@ -310,7 +255,7 @@ def extract_all(pdf_folder: Path, keep_intermediate: bool) -> dict[str, pd.DataF
 
 
 # ============================================================================
-# STEP 2: COMBINE (wide table, one column per effective date)
+# STEP 2: COMBINE (stack all filings)
 # ============================================================================
 def combine(dfs: dict[str, pd.DataFrame], keep_intermediate: bool) -> pd.DataFrame:
     print("\n" + "=" * 80)
@@ -320,29 +265,17 @@ def combine(dfs: dict[str, pd.DataFrame], keep_intermediate: bool) -> pd.DataFra
     if not dfs:
         raise RuntimeError("No extracted filings to combine.")
 
-    bases = sorted(dfs.keys())
-    df_combined = dfs[bases[0]].copy()
-    print(f"Loaded base structure from: {bases[0]}")
+    df_combined = pd.concat([dfs[b] for b in sorted(dfs)], ignore_index=True)
+    dates = sorted(df_combined["date"].unique())
+    print(f"Combined {len(dfs)} filing(s), {len(dates)} effective date(s)")
 
-    for base in bases[1:]:
-        df_temp = dfs[base]
-        date_cols = [c for c in df_temp.columns if c not in ("Line", "PURCHASED ENERGY COMPONENT")]
-        if date_cols:
-            date_col = date_cols[0]
-            df_combined[date_col] = df_temp[date_col]
-            print(f"Added data from: {base} (column: {date_col})")
-        else:
-            print(f"Skipped {base}: no date column found")
-
-    structure_cols = ["Line", "PURCHASED ENERGY COMPONENT"]
-    date_cols = [c for c in df_combined.columns if c not in structure_cols]
-
-    try:
-        date_cols_sorted = sorted(date_cols, key=lambda x: datetime.strptime(x, "%Y-%m-%d"))
-        df_combined = df_combined[structure_cols + date_cols_sorted]
-        print(f"Sorted {len(date_cols_sorted)} date columns chronologically")
-    except Exception:
-        print("Could not sort date columns chronologically, keeping original order")
+    with_values = df_combined[
+        df_combined["section"].isin(["price", "pct"]) & df_combined["value"].notna()
+    ]
+    dup = with_values.duplicated(subset=["date", "section", "erc_name"], keep=False)
+    if dup.any():
+        print("WARNING: same ERC name appears twice in one block for these rows:")
+        print(with_values[dup].to_string(index=False))
 
     if keep_intermediate:
         INTERMEDIATE_DIR.mkdir(parents=True, exist_ok=True)
@@ -355,76 +288,102 @@ def combine(dfs: dict[str, pd.DataFrame], keep_intermediate: bool) -> pd.DataFra
 
 
 # ============================================================================
-# STEP 3: PROCESS (reshape to long format, join, clean)
+# STEP 3: PROCESS (pair price with %, clean)
 # ============================================================================
 def process(df: pd.DataFrame) -> pd.DataFrame:
     print("\n" + "=" * 80)
     print("PROCESSING PURCHASED ENERGY DATA")
     print("=" * 80)
 
-    date_columns = [c for c in df.columns if c not in ("Line", "PURCHASED ENERGY COMPONENT")]
-    print(f"Found {len(date_columns)} date columns")
+    df = df.copy()
+    df["erc_name"] = df["erc_name"].str.strip()
+    df["value"] = pd.to_numeric(df["value"], errors="coerce")
 
-    # ---- Price data (Lines 48-67.6) ----
-    df_price = df[df["Line"].astype(str).isin(PRICE_LINES)].copy()
-    df_price_long = df_price.melt(
-        id_vars=["Line", "PURCHASED ENERGY COMPONENT"],
-        value_vars=date_columns,
-        var_name="date",
-        value_name="price_cents_per_kwh",
-    )
-    df_price_long = df_price_long.rename(columns={"PURCHASED ENERGY COMPONENT": "erc_name"})
-    df_price_long = df_price_long[["date", "erc_name", "price_cents_per_kwh"]]
-    df_price_long = df_price_long.dropna(subset=["price_cents_per_kwh"])
-    df_price_long = df_price_long[
-        (df_price_long["price_cents_per_kwh"].astype(str).str.strip() != "")
-        & (df_price_long["price_cents_per_kwh"].astype(str).str.upper() != "NULL")
-        & (df_price_long["price_cents_per_kwh"].astype(str).str.upper() != "NAN")
-    ]
-    print(f"Price data reshaped to long format: {len(df_price_long)} records")
+    # ---- Price data ----
+    df_price = df[(df["section"] == "price") & df["value"].notna()]
+    df_price = df_price.rename(columns={"value": "price_cents_per_kwh"})
+    df_price = df_price[["date", "erc_name", "price_cents_per_kwh"]]
+    print(f"Price records: {len(df_price)}")
 
-    # ---- Percentage data (Lines 68-87.6) ----
-    df_pct = df[df["Line"].astype(str).isin(PCT_LINES)].copy()
-    df_pct_long = df_pct.melt(
-        id_vars=["Line", "PURCHASED ENERGY COMPONENT"],
-        value_vars=date_columns,
-        var_name="date",
-        value_name="%_of_purchased",
-    )
-    df_pct_long = df_pct_long.rename(columns={"PURCHASED ENERGY COMPONENT": "erc_name"})
-    df_pct_long = df_pct_long[["date", "erc_name", "%_of_purchased"]]
-    df_pct_long = df_pct_long.dropna(subset=["%_of_purchased"])
-    df_pct_long = df_pct_long[
-        (df_pct_long["%_of_purchased"].astype(str).str.strip() != "")
-        & (df_pct_long["%_of_purchased"].astype(str).str.upper() != "NULL")
-        & (df_pct_long["%_of_purchased"].astype(str).str.upper() != "NAN")
-    ]
-    print(f"Percentage data reshaped to long format: {len(df_pct_long)} records")
+    # ---- Percentage data ----
+    df_pct = df[(df["section"] == "pct") & df["value"].notna()]
+    df_pct = df_pct.rename(columns={"value": "%_of_purchased"})
+    df_pct = df_pct[["date", "erc_name", "%_of_purchased"]]
+    print(f"Percentage records: {len(df_pct)}")
+
+    # ---- Report names that appear in only one block ----
+    price_keys = set(zip(df_price["date"], df_price["erc_name"]))
+    pct_keys = set(zip(df_pct["date"], df_pct["erc_name"]))
+    for label, keys in (("a price but no %", price_keys - pct_keys),
+                        ("a % but no price", pct_keys - price_keys)):
+        if keys:
+            print(f"NOTE: dropped {len(keys)} row(s) with {label}:")
+            for d, n in sorted(keys):
+                print(f"  - {d}  '{n}'")
 
     # ---- Join ----
-    df_final = pd.merge(df_price_long, df_pct_long, on=["erc_name", "date"], how="inner")
+    df_final = pd.merge(df_price, df_pct, on=["erc_name", "date"], how="inner")
     df_final = df_final[["erc_name", "date", "price_cents_per_kwh", "%_of_purchased"]]
     df_final = df_final.sort_values(["date", "erc_name"]).reset_index(drop=True)
     print(f"Joined data: {len(df_final)} records")
 
-    # ---- Clean up: drop 'Unused' rows that are all zero ----
-    df_final["price_cents_per_kwh"] = pd.to_numeric(df_final["price_cents_per_kwh"], errors="coerce")
-    df_final["%_of_purchased"] = pd.to_numeric(df_final["%_of_purchased"], errors="coerce")
+    # ---- Clean up: drop 'Unused' rows that are zero or null ----
+    price_empty = df_final["price_cents_per_kwh"].isna() | (df_final["price_cents_per_kwh"] == 0)
+    pct_empty = df_final["%_of_purchased"].isna() | (df_final["%_of_purchased"] == 0)
 
     rows_before = len(df_final)
     df_final = df_final[
         ~(
-            (df_final["erc_name"].str.strip().str.upper() == "UNUSED")
-            & (df_final["price_cents_per_kwh"] == 0)
-            & (df_final["%_of_purchased"] == 0)
+            (df_final["erc_name"].str.upper() == "UNUSED")
+            & price_empty
+            & pct_empty
         )
     ]
-    print(f"Removed {rows_before - len(df_final)} 'Unused' rows with zero values")
+    print(f"Removed {rows_before - len(df_final)} 'Unused' rows with zero or null values")
 
     return df_final
 
 
-def compare_with_erc_list(df_final: pd.DataFrame) -> None:
+def deduce_erc_group(erc_name: str) -> str:
+    """
+    Group = plant name without its time-of-use / contract suffix, matching the
+    existing groups in erc_list:
+        'HRRV - Off Peak (excess)'                -> 'HRRV'
+        'PAR Hawaii - On Peak'                    -> 'PAR Hawaii'
+        'IES Downstream (fka Chevron) - Off Peak' -> 'IES Downstream'
+        'Waiawa Phase 2 Solar'                    -> 'Waiawa Phase 2 Solar'
+    """
+    base = erc_name.split(" - ")[0]
+    base = re.sub(r"\s*\([^)]*\)", "", base).strip()
+    return base or erc_name.strip()
+
+
+def build_erc_list(df_combined: pd.DataFrame, df_final: pd.DataFrame) -> pd.DataFrame:
+    """
+    Classify every ERC in the final output, from the filing itself:
+      fossil/renewable             - FOSSIL / RENEWABLE section header it sits under
+      price_included_in_erc_filing - 'yes' if any price > 0, 'no' if the price is 0
+      erc_group                    - deduce_erc_group()
+    """
+    fuel = (
+        df_combined[df_combined["section"].isin(["price", "pct"]) & df_combined["fuel_type"].notna()]
+        .assign(erc_name=lambda d: d["erc_name"].str.strip())
+        .sort_values("date")
+        .groupby("erc_name")["fuel_type"]
+        .last()                      # most recent filing wins
+    )
+    max_price = df_final.groupby("erc_name")["price_cents_per_kwh"].max()
+
+    df_list = pd.DataFrame({"erc_name": sorted(df_final["erc_name"].unique())})
+    df_list["fossil/renewable"] = df_list["erc_name"].map(fuel)
+    df_list["price_included_in_erc_filing"] = df_list["erc_name"].map(
+        lambda n: "yes" if max_price.get(n, 0) > 0 else "no"
+    )
+    df_list["erc_group"] = df_list["erc_name"].map(deduce_erc_group)
+    return df_list[ERC_LIST_COLUMNS]
+
+
+def compare_with_erc_list(df_final: pd.DataFrame, df_erc_from_filing: pd.DataFrame) -> None:
     print("\n" + "=" * 80)
     print("COMPARING ERC NAMES WITH REFERENCE LIST")
     print("=" * 80)
@@ -447,6 +406,9 @@ def compare_with_erc_list(df_final: pd.DataFrame) -> None:
         print(f"\nWARNING: {len(names_not_in_list)} names in DATA but NOT in reference list:")
         for name in sorted(names_not_in_list):
             print(f"  - '{name}'")
+        print("\nThese will be added to oahu.erc_list (and erc_list.csv) by 4.2 as:")
+        new_rows = df_erc_from_filing[df_erc_from_filing["erc_name"].isin(names_not_in_list)]
+        print(new_rows.to_string(index=False))
     else:
         print("\nAll names in data are in the reference list")
 
@@ -486,7 +448,11 @@ def main():
     print(f"Date range: {df_final['date'].min()} to {df_final['date'].max()}")
     print(f"Unique ERC names: {df_final['erc_name'].nunique()}")
 
-    compare_with_erc_list(df_final)
+    df_erc_from_filing = build_erc_list(df_combined, df_final)
+    df_erc_from_filing.to_csv(ERC_LIST_FROM_FILING_CSV, index=False, encoding="cp1252")
+    print(f"ERC classifications saved to: {ERC_LIST_FROM_FILING_CSV}")
+
+    compare_with_erc_list(df_final, df_erc_from_filing)
 
     print("\n" + "=" * 80)
     print("PIPELINE COMPLETE")
