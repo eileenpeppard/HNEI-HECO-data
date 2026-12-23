@@ -12,6 +12,13 @@ are moved to processed_data\\. They're archived here, after the DB write is
 confirmed, rather than at reshape time, so a raw file is never archived
 unless its data actually made it into the database.
 
+After a successful upload the combined CSV in csv_output\\ is also deleted.
+This upload is a plain \\copy (every row in the CSV is inserted), and
+reshape_hourly_generation_data.py appends new files to any CSV it finds, so a
+leftover CSV would re-upload months that are already in the table. With the
+CSV gone, the next reshape run starts a fresh CSV holding only the new files.
+If the upload fails, nothing is archived or deleted -- fix it and rerun.
+
 Usage:
     python upload_oahu_production.py
 """
@@ -39,6 +46,9 @@ def archive_raw_files():
     PROCESSED_DIR.mkdir(parents=True, exist_ok=True)
     for path in raw_files:
         dest = PROCESSED_DIR / path.name
+        if dest.exists():
+            print(f"  Skipped:  {path.name} (already in processed_data\\ -- left in raw_data\\)")
+            continue
         path.rename(dest)
         print(f"  Archived: {path.name} -> processed_data\\")
 
@@ -50,10 +60,13 @@ def main():
     print(f"Uploading {CSV_PATH}\n  -> oahu.production_mwh")
     result = subprocess.run(["psql", "hnei_heco", "-v", "ON_ERROR_STOP=1", "-c", COPY_SQL])
     if result.returncode != 0:
-        sys.exit(f"psql exited with status {result.returncode}")
+        sys.exit(f"psql exited with status {result.returncode}; nothing archived or deleted.")
     print("Done.")
 
     archive_raw_files()
+
+    CSV_PATH.unlink()
+    print(f"  Removed:  {CSV_PATH.name} (so it can't be uploaded twice)")
 
 
 if __name__ == "__main__":

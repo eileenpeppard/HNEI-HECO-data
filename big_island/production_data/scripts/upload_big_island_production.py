@@ -17,6 +17,12 @@ are moved to processed_data\\. They're archived here, after the DB write is
 confirmed, rather than at reshape time, so a raw file is never archived
 unless its data actually made it into the database.
 
+After a successful upload the combined CSV in csv_output\\ is also deleted, so
+old months are not carried along (and re-checked) on every future upload. The
+next reshape_hourly_generation_data.py run starts a fresh CSV holding only the
+new raw files. If the upload fails, nothing is archived or deleted -- fix it
+and rerun.
+
 Usage:
     python upload_big_island_production.py
 """
@@ -77,10 +83,13 @@ def main():
         "-c", INSERT_SQL,
     ])
     if result.returncode != 0:
-        sys.exit(f"psql exited with status {result.returncode}")
+        sys.exit(f"psql exited with status {result.returncode}; nothing archived or deleted.")
     print("Done.")
 
     archive_raw_files()
+
+    CSV_PATH.unlink()
+    print(f"  Removed:  {CSV_PATH.name}")
 
 
 if __name__ == "__main__":
