@@ -1,23 +1,26 @@
 """
 Extract rate and charge data from HELCO (Big Island) residential bill PDFs
-and append rows to a CSV output file.
+and write them to a CSV output file.
 
-Reads all *_res_bill.pdf files from INPUT_FOLDER,
-extracts the new (later) date's data, and appends to OUTPUT_FILE.
-If OUTPUT_FILE does not exist, it is created fresh with a header row.
+Reads all *_res_bill.pdf files from ecrc/res_bill/, extracts the new (later)
+date's data, and writes ecrc/res_bill/csv_output/res_bill_history.csv fresh
+each run (overwriting any previous run), like oahu 5.1, so rerunning never
+duplicates rows.
 
-v15 changes vs v14:
-- Added support for older HELCO PDF format (pre-2020):
-    * No Interim Rate Adjustment row
-    * 11 rate values instead of 12
-    * 14 charge values instead of 15
-    * Format auto-detected by rate count
+Folder layout (same as oahu/ecrc), relative to this script in ecrc/scripts/:
+    ecrc/res_bill/              *_res_bill.pdf pages from step 1
+    ecrc/res_bill/csv_output/   res_bill_history.csv (uploaded by step 3)
+
+v16 changes vs v15:
+- Fixed date parsing for older PDFs that use dashes instead of slashes
+  (e.g. '1-01-15' and '12-01-14') by adding %m-%d-%y and %m-%d-%Y
+  to the parse_date format list.
 
 Requirements:
     pip install pdfplumber
 
 Usage:
-    python big_island_2_extract_res_bill_data_v15.py
+    python 5.1_get_ecrc_res_bill_data_big_island.py
 """
 
 import csv
@@ -27,8 +30,12 @@ from datetime import datetime
 import pdfplumber
 
 # ── Configuration ─────────────────────────────────────────────────────────────
-INPUT_FOLDER = r"C:\Users\EileenPeppard\Documents\03_hnei_data_processing\big_island\ecrc\page14_res_bill"
-OUTPUT_FILE  = r"C:\Users\EileenPeppard\Documents\03_hnei_data_processing\big_island\ecrc\page14_res_bill\res_bill_history.csv"
+# Paths are relative to this script (big_island/ecrc/scripts/), so it works
+# wherever the big_island folder is copied, from any working folder.
+SCRIPT_DIR   = Path(__file__).resolve().parent
+ECRC_DIR     = SCRIPT_DIR.parent
+INPUT_FOLDER = ECRC_DIR / "res_bill"                                  # *_res_bill.pdf pages from step 1
+OUTPUT_FILE  = INPUT_FOLDER / "csv_output" / "res_bill_history.csv"   # uploaded by 5.2_upload_ecrc_res_bill_big_island.py
 # ─────────────────────────────────────────────────────────────────────────────
 
 HEADER_ROW = ['date', 'metric', 'rate', 'charge$_@500kwh', 'charge$_@600kwh', 'bill_order']
@@ -104,7 +111,7 @@ def parse_date(cell_text):
     """Return the latest valid date found in a cell string."""
     dates = []
     for tok in str(cell_text).split():
-        for fmt in ('%m/%d/%Y', '%m/%d/%y', '%m/%d/%Y'):
+        for fmt in ('%m/%d/%Y', '%m/%d/%y', '%m-%d-%Y', '%m-%d-%y'):
             try:
                 d = datetime.strptime(tok.strip(), fmt)
                 if d.year >= 2010:
@@ -227,21 +234,27 @@ def build_rows(parsed):
 
 # ── CSV writer ────────────────────────────────────────────────────────────────
 
-def append_to_csv(all_rows):
+def write_csv(all_rows):
+    """Write OUTPUT_FILE fresh each run (like oahu 5.1), so rerunning never duplicates rows."""
     out = Path(OUTPUT_FILE)
-    write_header = not out.exists()
+    out.parent.mkdir(parents=True, exist_ok=True)
 
-    with open(str(out), 'a', newline='', encoding='utf-8') as f:
+    with open(str(out), 'w', newline='', encoding='utf-8') as f:
         writer = csv.DictWriter(f, fieldnames=HEADER_ROW)
-        if write_header:
-            writer.writeheader()
-            print("  Created new output file with header row.")
+        writer.writeheader()
         writer.writerows(all_rows)
 
 
 # ── Main ──────────────────────────────────────────────────────────────────────
 
 def main():
+    if SCRIPT_DIR.name != "scripts" or not INPUT_FOLDER.is_dir():
+        raise SystemExit(
+            "Expected this script in big_island/ecrc/scripts/ with a res_bill/ "
+            f"folder next to scripts/.\n  Script is in: {SCRIPT_DIR}\n"
+            f"  Looked for:   {INPUT_FOLDER}"
+        )
+
     folder = Path(INPUT_FOLDER)
     pdfs   = sorted(folder.glob("*_res_bill.pdf"))
 
@@ -271,8 +284,8 @@ def main():
         return
 
     all_rows.sort(key=lambda r: (r['date'], r['bill_order']))
-    append_to_csv(all_rows)
-    print(f"\nDone! {len(all_rows)} rows appended to:\n  {OUTPUT_FILE}")
+    write_csv(all_rows)
+    print(f"\nDone! {len(all_rows)} rows written to:\n  {OUTPUT_FILE}")
 
 
 if __name__ == "__main__":

@@ -1,10 +1,22 @@
 """
 Find and extract the page containing "CALCULATIONS OF THE AVERAGE RESIDENTIAL CUSTOMER BILL"
-from all PDFs in a folder and save as separate files.
+from every HELCO ECRC filing and save it as a separate file.
+
+Folder layout (same as oahu/ecrc), all relative to this script in ecrc/scripts/:
+    ecrc/raw_filings/        new full filings, e.g. helco_ecrc_2026_07.pdf
+    ecrc/res_bill/           extracted pages, e.g. helco_ecrc_2026_07_res_bill.pdf
+    ecrc/processed_filings/  full filings whose page was extracted
+
+A filing is moved from raw_filings/ to processed_filings/ only after its page
+has been saved. If the page isn't found (or anything fails), the filing stays
+in raw_filings/ so you can see which ones need attention.
+
 Requires: pip install PyPDF2
 """
 
 import re
+import shutil
+import sys
 from pathlib import Path
 from PyPDF2 import PdfReader, PdfWriter
 
@@ -47,9 +59,19 @@ def text_matches(page_text: str) -> bool:
     return False
 
 
-def find_and_extract_page(input_folder: str, output_folder: str) -> None:
+def archive_filing(pdf_file: Path, processed_folder: Path) -> None:
+    dest = processed_folder / pdf_file.name
+    if dest.exists():
+        print(f"           {pdf_file.name} already in processed_filings/ -- left in raw_filings/")
+        return
+    shutil.move(str(pdf_file), str(dest))
+
+
+def find_and_extract_page(input_folder, output_folder, processed_folder) -> None:
     input_path = Path(input_folder)
     output_path = Path(output_folder)
+    processed_path = Path(processed_folder)
+    processed_path.mkdir(parents=True, exist_ok=True)
 
     # Create output folder if it doesn't exist
     output_path.mkdir(parents=True, exist_ok=True)
@@ -94,16 +116,32 @@ def find_and_extract_page(input_folder: str, output_folder: str) -> None:
             print(f"  OK:      {pdf_file.name}  ->  {output_filename}  (page {matched_page + 1})")
             success_count += 1
 
+            archive_filing(pdf_file, processed_path)
+
         except Exception as e:
             print(f"  ERROR:   {pdf_file.name}  ({e})")
             error_count += 1
 
     print(f"\nDone! {success_count} extracted, {skip_count} skipped, {error_count} error(s).")
     print(f"Output folder: {output_folder}")
+    if skip_count or error_count:
+        print(f"Filings that were skipped or failed are still in: {input_folder}")
 
 
 if __name__ == "__main__":
-    INPUT_FOLDER  = r"C:\Users\EileenPeppard\Documents\03_hnei_data_processing\big_island\ecrc"
-    OUTPUT_FOLDER = r"C:\Users\EileenPeppard\Documents\03_hnei_data_processing\big_island\ecrc\page14_res_bill"
+    # Folders are found relative to this script (big_island/ecrc/scripts/),
+    # so it works wherever the big_island folder is copied (laptop or server),
+    # no matter which folder the script is run from.
+    ECRC_DIR          = Path(__file__).resolve().parent.parent
+    INPUT_FOLDER      = ECRC_DIR / "raw_filings"
+    OUTPUT_FOLDER     = ECRC_DIR / "res_bill"
+    PROCESSED_FOLDER  = ECRC_DIR / "processed_filings"
 
-    find_and_extract_page(INPUT_FOLDER, OUTPUT_FOLDER)
+    if Path(__file__).resolve().parent.name != "scripts" or not INPUT_FOLDER.is_dir():
+        sys.exit(
+            f"Expected this script in big_island/ecrc/scripts/ with a raw_filings/ "
+            f"folder next to scripts/.\n  Script is in: {Path(__file__).resolve().parent}\n"
+            f"  Looked for:   {INPUT_FOLDER}"
+        )
+
+    find_and_extract_page(INPUT_FOLDER, OUTPUT_FOLDER, PROCESSED_FOLDER)

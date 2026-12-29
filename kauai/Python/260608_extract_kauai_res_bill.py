@@ -5,9 +5,13 @@ import pdfplumber
 from datetime import datetime
 from pathlib import Path
 
-# Directory containing the PDFs
-pdf_directory = r"C:\Users\EileenPeppard\Documents\03_hnei_data_processing\kauai\ERAC"
-output_csv = r"C:\Users\EileenPeppard\Documents\03_hnei_data_processing\kauai\ERAC\kauai_residential_rates.csv"
+# Directory containing the PDFs, found relative to this script:
+#   kauai/Python/<this script>  ->  kauai/ERAC/
+# so it works wherever the kauai folder is copied (laptop or server),
+# no matter which folder the script is run from.
+KAUAI_DIR = Path(__file__).resolve().parent.parent
+pdf_directory = KAUAI_DIR / "ERAC"
+output_csv = pdf_directory / "kauai_residential_rates.csv"
 
 print("=" * 80)
 print("EXTRACTING KAUAI UTILITY RESIDENTIAL RATES FROM PDFs")
