@@ -99,7 +99,8 @@ BILL_PARTS = [m[0] for m in METRICS if m[0] not in NOT_BILL_PARTS]
 # Numbers with a decimal point, optional minus / parentheses / % / trailing dot.
 # Whole numbers (e.g. the "500" in "at 500 kwh") have no decimal point and are ignored.
 NUM_RE  = re.compile(r"\(?-?\d[\d,]*\.\d+\)?%?\.?")
-DATE_RE = re.compile(r"\b(\d{1,2})/(\d{1,2})/(\d{2,4})\b")
+# Dates are usually 01/01/22, but some filings (e.g. Jan 2022) use 01-01-22.
+DATE_RE = re.compile(r"\b(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})\b")
 # The PDF sometimes splits a number with a space, e.g. "11.50" comes out as
 # "1 1.50". Rejoin a lone digit that is directly followed by a decimal number.
 SPLIT_NUM_RE = re.compile(r"(?<![\d.,])(\d) (\d{1,3}\.\d+)")
